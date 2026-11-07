@@ -12,7 +12,7 @@ test('employee resource routes and their users compatibility alias are registere
   t.after(() => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))));
   const address = server.address();
 
-  for (const route of ['/api/employees', '/api/users']) {
+  for (const route of ['/api/employees', '/api/users', '/api/settings', '/api/projects', '/api/tasks', '/api/roles', '/api/activity', '/api/reports/summary']) {
     const response = await fetch(`http://127.0.0.1:${address.port}${route}`);
     assert.equal(response.status, 503, `${route} should reach the auth/configuration guard`);
     assert.equal((await response.json()).error.code, 'BACKEND_NOT_CONFIGURED');

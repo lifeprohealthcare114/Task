@@ -14,6 +14,7 @@ import { attachmentRouter } from './routes/attachments.js';
 import { resourceRouter } from './routes/resources.js';
 
 const app = express();
+app.locals.config = config;
 app.disable('x-powered-by');
 if (config.env === 'production') app.set('trust proxy', 1);
 

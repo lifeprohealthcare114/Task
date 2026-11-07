@@ -5,6 +5,7 @@ import { createAdminClient } from '../lib/supabase.js';
 import { requireActiveWorkspace, requireAuth } from '../middleware/auth.js';
 import { authorizeWorkspaceUpdate, mergeScopedWorkspace, sanitizeWorkspace, scopeWorkspaceForMember, validateWorkspaceReferences } from '../lib/workspace.js';
 import { persistWorkspaceChanges } from '../lib/workspace-store.js';
+import { encryptSession } from '../lib/session-cookie.js';
 
 const nameSchema = z.string().trim().min(1).max(120);
 const roleSchema = z.enum(['Admin', 'CEO', 'Manager', 'Employee']);
@@ -193,6 +194,10 @@ export function workspaceRouter(config) {
       if (readMemberError || !member) throwSupabaseError(readMemberError || new Error('Workspace member is unavailable.'), 'Workspace created, but its first member could not be loaded.');
       const result = await readWorkspace(admin, workspaceId);
       setVersion(res, result.version);
+      if (req.authSession) {
+        const token = encryptSession(req.authSession, config.encryptionKey);
+        res.setHeader('X-Session-Token', token);
+      }
       return res.status(201).json({ ...result, member: userView(member) });
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Enter a valid workspace name.', error.flatten().fieldErrors));
@@ -317,7 +322,11 @@ export function workspaceRouter(config) {
       const result = await readWorkspace(admin, req.member.workspace_id);
       result.state = scopeWorkspaceForMember(result.state, req.member);
       setVersion(res, result.version);
-      return res.status(201).json({ ...result, member: result.state.users.find((user) => Number(user.id) === Number(added?.[0]?.legacy_id)) });
+      return res.status(201).json({
+        ...result,
+        member: userView(req.member),
+        item: result.state.users.find((user) => Number(user.id) === Number(added?.[0]?.legacy_id)),
+      });
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Check the name, email, role, department, and manager fields.', error.flatten().fieldErrors));
       return next(error);

@@ -37,8 +37,8 @@ const settingsPatchSchema = z.object({
   companyName: z.string().trim().min(1).max(120).optional(),
   logo: z.string().max(410000).refine((value) => !value || /^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(value), 'Use a valid base64 image.').optional(),
   reminderDays: z.coerce.number().int().min(1).max(14).optional(),
-  departments: z.array(z.string().trim().min(1).max(80)).max(100).optional(),
-  designations: z.array(z.string().trim().min(1).max(80)).max(200).optional(),
+  departments: z.array(z.string().trim()).transform((arr) => arr.filter(Boolean)).optional(),
+  designations: z.array(z.string().trim()).transform((arr) => arr.filter(Boolean)).optional(),
   departmentHeads: z.record(z.string(), z.coerce.number().int().nonnegative()).optional(),
 }).strict();
 const rolePermissionSchema = z.object({
@@ -79,13 +79,14 @@ function requireRecordVersion(req, record) {
   return expected;
 }
 
-async function persistState(req, current, candidate) {
+async function persistState(req, current, candidate, routerConfig) {
   const expectedVersion = parseExpectedVersion(req);
   const merged = mergeScopedWorkspace(current.state, sanitizeWorkspace(candidate), req.member);
   validateWorkspaceReferences(merged);
   validateMemberChanges(current.state, merged, req.member);
   const authorized = authorizeWorkspaceUpdate(current.state, merged, req.member);
-  const admin = createAdminClient(req.app.locals.config);
+  const resolvedConfig = routerConfig || req.app?.locals?.config;
+  const admin = createAdminClient(resolvedConfig);
   const saved = await persistWorkspaceChanges({
     admin,
     workspaceId: req.member.workspace_id,
@@ -201,6 +202,7 @@ export function resourceRouter(config) {
     assertSupabaseConfigured(config);
     return readWorkspace(createAdminClient(config), req.member.workspace_id);
   };
+  const saveState = (req, current, candidate) => persistState(req, current, candidate, config);
   router.use('/projects', ...requireWorkspace(config));
   router.use('/tasks', ...requireWorkspace(config));
   router.use('/users', ...requireWorkspace(config));
@@ -217,15 +219,15 @@ export function resourceRouter(config) {
     try {
       const current = await loadCurrent(req);
       const state = scopeWorkspaceForMember(current.state, req.member);
-      const cfg = state.cfg;
+      const cfg = state.cfg || {};
       setVersion(res, current.version);
       return res.json({
         settings: {
           companyName: cfg.co || '',
           logo: cfg.logo || '',
           reminderDays: Number(cfg.rd) || 3,
-          departments: cfg.dep || [],
-          designations: cfg.des || [],
+          departments: Array.isArray(cfg.dep) ? cfg.dep.filter(Boolean) : [],
+          designations: Array.isArray(cfg.des) ? cfg.des.filter(Boolean) : [],
           departmentHeads: cfg.dh || {},
         },
         version: current.version,
@@ -238,16 +240,17 @@ export function resourceRouter(config) {
       if (req.member.role !== 'Admin') throw new ApiError(403, 'FORBIDDEN', 'Only an admin can update workspace settings.');
       const patch = settingsPatchSchema.parse(req.body);
       const current = await loadCurrent(req);
+      const cfg = current.state.cfg || {};
       const changes = {
         ...(patch.companyName !== undefined ? { co: patch.companyName } : {}),
         ...(patch.logo !== undefined ? { logo: patch.logo } : {}),
         ...(patch.reminderDays !== undefined ? { rd: patch.reminderDays } : {}),
-        ...(patch.departments !== undefined ? { dep: [...new Set(patch.departments)] } : {}),
-        ...(patch.designations !== undefined ? { des: [...new Set(patch.designations)] } : {}),
+        ...(patch.departments !== undefined ? { dep: [...new Set(patch.departments.filter(Boolean))] } : {}),
+        ...(patch.designations !== undefined ? { des: [...new Set(patch.designations.filter(Boolean))] } : {}),
         ...(patch.departmentHeads !== undefined ? { dh: patch.departmentHeads } : {}),
       };
-      const state = { ...current.state, cfg: { ...current.state.cfg, ...changes } };
-      const result = await persistState(req, current, state);
+      const state = { ...current.state, cfg: { ...cfg, ...changes } };
+      const result = await saveState(req, current, state);
       setVersion(res, result.version);
       return res.json({ ...result, settings: result.state.cfg });
     } catch (error) {
@@ -272,7 +275,7 @@ export function resourceRouter(config) {
       const { permission } = z.object({ permission: rolePermissionSchema }).parse(req.body);
       const current = await loadCurrent(req);
       const state = { ...current.state, perm: { ...current.state.perm, [role]: permission } };
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       setVersion(res, result.version);
       return res.json({ ...result, role, permission: result.state.perm[role] });
     } catch (error) {
@@ -367,7 +370,7 @@ export function resourceRouter(config) {
       const project = { ...input.project, id };
       validateProjectRecord(project);
       state.projects = [...state.projects, project];
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       return sendUpdatedResource(res, result, 'projects', project.id, 'p');
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Provide a valid project record.'));
@@ -398,7 +401,7 @@ export function resourceRouter(config) {
       if (openTaskDue && effectiveDeadline(updated) < openTaskDue) {
         throw new ApiError(422, 'PROJECT_DEADLINE_BEFORE_TASK', 'Extend the project deadline or move its open tasks before saving.');
       }
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       return sendUpdatedResource(res, result, 'projects', id, 'p');
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Invalid project ID or record.'));
@@ -419,7 +422,7 @@ export function resourceRouter(config) {
       state.tasks = state.tasks.filter((task) => Number(task.pr) !== id);
       state.arc.p = [...state.arc.p, project];
       state.arc.t = [...state.arc.t, ...archivedTasks];
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       return sendUpdatedResource(res, result, 'projects', id, 'p');
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Invalid project ID.'));
@@ -442,7 +445,7 @@ export function resourceRouter(config) {
       state.arc.p = state.arc.p.filter((row) => Number(row.id) !== id);
       state.arc.t = state.arc.t.filter((task) => Number(task.pr) !== id);
       validateTaskDependencies(state);
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       return sendUpdatedResource(res, result, 'projects', id, 'p');
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Invalid project ID.'));
@@ -498,7 +501,7 @@ export function resourceRouter(config) {
       if (project.s === 'Completed') project.s = 'On going';
       state.tasks = [...state.tasks, task];
       validateTaskDependencies(state);
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       return sendUpdatedResource(res, result, 'tasks', task.id, 't');
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Provide a valid task record.'));
@@ -535,7 +538,7 @@ export function resourceRouter(config) {
       }
       const state = { ...current.state, tasks: current.state.tasks.map((row) => Number(row.id) === id ? updated : row) };
       validateTaskDependencies(state);
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       return sendUpdatedResource(res, result, 'tasks', id, 't');
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Invalid task ID or record.'));
@@ -553,7 +556,7 @@ export function resourceRouter(config) {
       requireRecordVersion(req, task);
       state.tasks = state.tasks.filter((row) => Number(row.id) !== id);
       state.arc.t = [...state.arc.t, task];
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       return sendUpdatedResource(res, result, 'tasks', id, 't');
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Invalid task ID.'));
@@ -576,7 +579,7 @@ export function resourceRouter(config) {
       state.tasks = [...state.tasks, task];
       state.arc.t = state.arc.t.filter((row) => Number(row.id) !== id);
       validateTaskDependencies(state);
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       return sendUpdatedResource(res, result, 'tasks', id, 't');
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Invalid task ID.'));
@@ -640,7 +643,7 @@ export function resourceRouter(config) {
         ...(patch.notifyDue !== undefined ? { n2: patch.notifyDue ? 1 : 0 } : {}),
       };
       const state = { ...current.state, users: current.state.users.map((user) => Number(user.id) === Number(req.member.legacy_id) ? updated : user) };
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       setVersion(res, result.version);
       return res.json({ ...result, item: result.state.users.find((user) => Number(user.id) === Number(req.member.legacy_id)) });
     } catch (error) {
@@ -658,7 +661,7 @@ export function resourceRouter(config) {
       const state = applyMemberPatch(current.state, id, patch);
       requireRecordVersion(req, current.state.users.find((row) => Number(row.id) === id));
       validateMemberChanges(current.state, state, req.member);
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       return sendUpdatedResource(res, result, 'users', id, 'users');
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Invalid member ID or fields.', error.flatten().fieldErrors));
@@ -674,7 +677,7 @@ export function resourceRouter(config) {
       const current = await loadCurrent(req);
       requireRecordVersion(req, current.state.users.find((row) => Number(row.id) === id));
       const state = applyMemberPatch(current.state, id, {}, true);
-      const result = await persistState(req, current, state);
+      const result = await saveState(req, current, state);
       return sendUpdatedResource(res, result, 'users', id, 'users');
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Invalid member ID.'));

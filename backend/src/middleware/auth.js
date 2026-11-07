@@ -29,15 +29,25 @@ export function clearSessionCookie(res, config) {
 export async function authenticateRequest(req, res, next, config) {
   try {
     assertSupabaseConfigured(config);
-    let token = readCookie(req.headers.cookie, config.cookieName);
-    if (!token && typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')) {
-      token = req.headers.authorization.slice(7).trim();
+    const authHeaderToken = typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7).trim()
+      : '';
+    const customHeaderToken = typeof req.headers['x-session-token'] === 'string'
+      ? req.headers['x-session-token'].trim()
+      : '';
+    const cookieToken = readCookie(req.headers.cookie, config.cookieName);
+    const candidates = [authHeaderToken, customHeaderToken, cookieToken].filter(Boolean);
+    if (!candidates.length) throw new ApiError(401, 'AUTH_REQUIRED', 'Sign in to continue.');
+    let session = null;
+    for (const candidate of candidates) {
+      try {
+        session = decryptSession(candidate, config.encryptionKey);
+        if (session) break;
+      } catch {
+        // Continue trying next candidate
+      }
     }
-    if (!token && typeof req.headers['x-session-token'] === 'string') {
-      token = req.headers['x-session-token'].trim();
-    }
-    if (!token) throw new ApiError(401, 'AUTH_REQUIRED', 'Sign in to continue.');
-    let session = decryptSession(token, config.encryptionKey);
+    if (!session) throw new ApiError(401, 'SESSION_INVALID', 'Your session has expired. Sign in again.');
     const anonymous = createAnonymousClient(config);
     if (session.expires_at < Math.floor(Date.now() / 1000) + 60) {
       const { data, error } = await anonymous.auth.refreshSession({ refresh_token: session.refresh_token });
