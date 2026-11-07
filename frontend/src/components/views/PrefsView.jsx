@@ -14,6 +14,10 @@ export default function PrefsView() {
     resetAllData,
     openConfirm,
     un,
+    remoteMode,
+    changeRemotePassword,
+    updateRemoteProfile,
+    updateRemoteSettings,
   } = useApp();
   const { openWiz } = useWorkspaceModals();
   const S = state.S;
@@ -43,23 +47,45 @@ export default function PrefsView() {
     } catch {
       toast('Theme changed for this session; browser storage is unavailable');
     }
-    mutateS((curr) => ({
-      ...curr,
-      users: curr.users.map((user) => user.id === me.id ? { ...user, th: theme } : user),
-    }));
+    if (remoteMode) {
+      updateRemoteProfile({ theme }).catch((error) => toast(`Could not save theme: ${error.message}`));
+    } else {
+      mutateS((curr) => ({
+        ...curr,
+        users: curr.users.map((user) => user.id === me.id ? { ...user, th: theme } : user),
+      }));
+    }
   };
 
   const setAc = (c) => {
-    mutateS((curr) => ({
-      ...curr,
-      users: curr.users.map((u) => (u.id === me.id ? { ...u, ac: c } : u)),
-    }));
+    if (remoteMode) {
+      updateRemoteProfile({ accentColor: c }).catch((error) => toast(`Could not save accent color: ${error.message}`));
+    } else {
+      mutateS((curr) => ({
+        ...curr,
+        users: curr.users.map((u) => (u.id === me.id ? { ...u, ac: c } : u)),
+      }));
+    }
     const rs = document.documentElement.style;
     rs.setProperty('--ac', c);
     rs.setProperty('--sb', c);
   };
 
-  const handleProfileSubmit = (vals) => {
+  const handleProfileSubmit = async (vals) => {
+    if (remoteMode) {
+      try {
+        if (vals.me !== me.n) await updateRemoteProfile({ displayName: vals.me || me.n });
+        if (isAdmin && vals.co && vals.co !== S.cfg.co) {
+          await updateRemoteSettings({ companyName: vals.co });
+        }
+        if (vals.me !== me.n) log('Changed own name', null, me.n, vals.me);
+        toast('Settings saved');
+      } catch (error) {
+        toast(`Could not save profile: ${error.message}`);
+        return false;
+      }
+      return;
+    }
     mutateS((curr) => {
       let nextCo = curr.cfg.co;
       if (isAdmin && vals.co) nextCo = vals.co;
@@ -84,7 +110,25 @@ export default function PrefsView() {
     toast('Settings saved');
   };
 
-  const handlePasswordSubmit = (vals) => {
+  const handlePasswordSubmit = async (vals) => {
+    if (remoteMode) {
+      if ((vals.n || '').length < 12) {
+        toast('Use at least 12 characters for your password');
+        return false;
+      }
+      if (vals.n !== vals.b) {
+        toast('The new passwords do not match');
+        return false;
+      }
+      try {
+        await changeRemotePassword(vals.n);
+        toast('Password updated');
+      } catch (error) {
+        toast(`Could not update password: ${error.message}`);
+        return false;
+      }
+      return;
+    }
     if (vals.o !== me.pw) {
       toast('Current password is incorrect');
       return false;
@@ -116,25 +160,37 @@ export default function PrefsView() {
       return;
     }
     const r = new FileReader();
-    r.onload = () => {
-      mutateS((curr) => ({
-        ...curr,
-        cfg: { ...curr.cfg, logo: r.result },
-      }));
-      toast('Logo added');
+    r.onload = async () => {
+      if (remoteMode) {
+        try {
+          await updateRemoteSettings({ logo: r.result });
+          toast('Logo added');
+        } catch (error) {
+          toast(`Could not save logo: ${error.message}`);
+        }
+      } else {
+        mutateS((curr) => ({ ...curr, cfg: { ...curr.cfg, logo: r.result } }));
+        toast('Logo added');
+      }
     };
     r.readAsDataURL(f);
   };
 
-  const removeLogo = () => {
-    mutateS((curr) => ({
-      ...curr,
-      cfg: { ...curr.cfg, logo: '' },
-    }));
+  const removeLogo = async () => {
+    if (remoteMode) {
+      try {
+        await updateRemoteSettings({ logo: '' });
+        toast('Logo removed');
+      } catch (error) {
+        toast(`Could not remove logo: ${error.message}`);
+      }
+      return;
+    }
+    mutateS((curr) => ({ ...curr, cfg: { ...curr.cfg, logo: '' } }));
     toast('Logo removed');
   };
 
-  const addOrg = (k, val) => {
+  const addOrg = async (k, val) => {
     if (!isAdmin) return;
     const v = (val || '').trim();
     if (!v) return;
@@ -143,24 +199,50 @@ export default function PrefsView() {
       toast('That name already exists');
       return false;
     }
+    const nextList = [...list, v];
+    if (remoteMode) {
+      try {
+        await updateRemoteSettings({ [k === 'dep' ? 'departments' : 'designations']: nextList });
+        log(`Added ${k === 'dep' ? 'department ' : 'designation '} ${v}`);
+        toast('Added: ' + v);
+      } catch (error) {
+        toast(`Could not save setting: ${error.message}`);
+        return false;
+      }
+      return;
+    }
     mutateS((curr) => ({
       ...curr,
       cfg: {
         ...curr.cfg,
-        [k]: [...(curr.cfg[k] || []), v],
+        [k]: nextList,
       },
     }));
     log(`Added ${k === 'dep' ? 'department ' : 'designation '} ${v}`);
     toast('Added: ' + v);
   };
 
-  const rmOrg = (k, idx) => {
+  const rmOrg = async (k, idx) => {
     if (!isAdmin) return;
     const list = S.cfg[k] || [];
     const item = list[idx];
     const n = (S.users || []).filter((u) => u[k === 'dep' ? 'd' : 'g'] === item).length;
     if (n) {
       toast(`${n} ${n > 1 ? 'people use' : 'person uses'} ${item}. Move them first.`);
+      return;
+    }
+    const nextList = list.filter((_, i) => i !== idx);
+    if (remoteMode) {
+      const settingsPatch = { [k === 'dep' ? 'departments' : 'designations']: nextList };
+      if (k === 'dep') {
+        settingsPatch.departmentHeads = Object.fromEntries(Object.entries(S.cfg.dh || {}).filter(([department]) => department !== item));
+      }
+      try {
+        await updateRemoteSettings(settingsPatch);
+        toast('Removed: ' + item);
+      } catch (error) {
+        toast(`Could not save setting: ${error.message}`);
+      }
       return;
     }
     mutateS((curr) => {
@@ -181,12 +263,21 @@ export default function PrefsView() {
     toast('Removed: ' + item);
   };
 
-  const setHead = (deptIndex, userId) => {
+  const setHead = async (deptIndex, userId) => {
     if (!isAdmin) return;
     const dept = S.cfg.dep[deptIndex];
     const oldHead = S.cfg.dh[dept];
     const newHeadId = Number(userId) || 0;
 
+    if (remoteMode) {
+      try {
+        await updateRemoteSettings({ departmentHeads: { ...S.cfg.dh, [dept]: newHeadId } });
+        log('Head of ' + dept, null, oldHead ? un(oldHead) : 'none', newHeadId ? un(newHeadId) : 'none');
+      } catch (error) {
+        toast(`Could not save department head: ${error.message}`);
+      }
+      return;
+    }
     mutateS((curr) => ({
       ...curr,
       cfg: {
@@ -211,7 +302,10 @@ export default function PrefsView() {
     { label: 'Your name', name: 'me', type: 'text', defaultVal: me.n, required: true },
   ];
 
-  const passwordFields = [
+  const passwordFields = remoteMode ? [
+    { label: 'New password (min 12 characters)', name: 'n', type: 'password', required: true },
+    { label: 'Confirm new password', name: 'b', type: 'password', required: true },
+  ] : [
     { label: 'Current password', name: 'o', type: 'password', required: true },
     { label: 'New password (min 6 characters)', name: 'n', type: 'password', required: true },
   ];
@@ -259,12 +353,13 @@ export default function PrefsView() {
             <input
               type="checkbox"
               checked={me.n1 !== 0}
-              onChange={(e) => {
+                onChange={(e) => {
                 const val = e.target.checked ? 1 : 0;
-                mutateS((curr) => ({
-                  ...curr,
-                  users: curr.users.map((u) => (u.id === me.id ? { ...u, n1: val } : u)),
-                }));
+                  if (remoteMode) updateRemoteProfile({ notifyAssigned: Boolean(val) }).catch((error) => toast(`Could not save preference: ${error.message}`));
+                  else mutateS((curr) => ({
+                      ...curr,
+                      users: curr.users.map((u) => (u.id === me.id ? { ...u, n1: val } : u)),
+                    }));
               }}
             />
             Notify me when a task is assigned
@@ -275,10 +370,11 @@ export default function PrefsView() {
               checked={me.n2 !== 0}
               onChange={(e) => {
                 const val = e.target.checked ? 1 : 0;
-                mutateS((curr) => ({
-                  ...curr,
-                  users: curr.users.map((u) => (u.id === me.id ? { ...u, n2: val } : u)),
-                }));
+                if (remoteMode) updateRemoteProfile({ notifyDue: Boolean(val) }).catch((error) => toast(`Could not save preference: ${error.message}`));
+                else mutateS((curr) => ({
+                    ...curr,
+                    users: curr.users.map((u) => (u.id === me.id ? { ...u, n2: val } : u)),
+                  }));
               }}
             />
             Notify me about due dates
@@ -296,27 +392,29 @@ export default function PrefsView() {
                 value={S.cfg.rd}
                 onChange={(e) => {
                   const val = Math.min(14, Math.max(1, Math.round(+e.target.value) || 3));
-                  mutateS((curr) => ({
-                    ...curr,
-                    cfg: { ...curr.cfg, rd: val },
-                  }));
-                  toast('Reminder window saved');
+                  if (remoteMode) updateRemoteSettings({ reminderDays: val }).then(() => toast('Reminder window saved')).catch((error) => toast(`Could not save reminder window: ${error.message}`));
+                  else {
+                    mutateS((curr) => ({ ...curr, cfg: { ...curr.cfg, rd: val } }));
+                    toast('Reminder window saved');
+                  }
                 }}
               />
-              <label className="rl" style={{ marginTop: '8px' }}>
-                <input
-                  type="checkbox"
-                  checked={!!S.cfg.demo}
-                  onChange={(e) => {
-                    const val = e.target.checked ? 1 : 0;
-                    mutateS((curr) => ({
-                      ...curr,
-                      cfg: { ...curr.cfg, demo: val },
-                    }));
-                  }}
-                />
-                Show demo accounts on the login page
-              </label>
+              {!remoteMode && (
+                <label className="rl" style={{ marginTop: '8px' }}>
+                  <input
+                    type="checkbox"
+                    checked={!!S.cfg.demo}
+                    onChange={(e) => {
+                      const val = e.target.checked ? 1 : 0;
+                      mutateS((curr) => ({
+                        ...curr,
+                        cfg: { ...curr.cfg, demo: val },
+                      }));
+                    }}
+                  />
+                  Show demo accounts on the login page
+                </label>
+              )}
             </>
           )}
         </p>
@@ -325,7 +423,7 @@ export default function PrefsView() {
           <button className="bt s" onClick={logoutUser}>
             Sign out
           </button>
-          {isAdmin && (
+          {isAdmin && !remoteMode && (
             <>
               {' '}
               <button

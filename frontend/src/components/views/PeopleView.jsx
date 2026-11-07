@@ -5,7 +5,7 @@ export default function PeopleView() {
   const { S, Fl, setFilter, vu } = useApp();
 
   const users = (S.users || []).filter(u => !u.arch && vu(u) && (!Fl.dp || u.d === Fl.dp));
-  const activeCount = (S.users || []).filter(u => u.on).length;
+  const activeCount = users.filter(u => u.on).length;
 
   return (
     <>
@@ -23,7 +23,7 @@ export default function PeopleView() {
             ))}
           </select>
         </span>
-        <small>{activeCount} active people company-wide</small>
+        <small>{activeCount} active people shown</small>
       </div>
 
       <div className="cd mt">

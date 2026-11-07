@@ -1,6 +1,8 @@
 import { dt, TD, fd, nw } from '../utils/dateUtils';
 import { NAV } from '../utils/uiUtils';
 
+const DEMO_ACCOUNTS_ENABLED = import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === 'true';
+
 export const seed = () => ({
   cfg: {
     co: 'Orvexa',
@@ -40,7 +42,7 @@ export const seed = () => ({
     g,
     rt: { 1: 7, 2: 7, 3: 7, 4: 3, 5: 2, 6: 3, 7: 0 }[id],
     e: n.split(' ')[0].toLowerCase() + '@company.com',
-    pw: n.split(' ')[0].toLowerCase() + '@123',
+    ...(DEMO_ACCOUNTS_ENABLED ? { pw: n.split(' ')[0].toLowerCase() + '@123' } : {}),
     on: 1,
     cap: 40,
     notes: id === 1 ? ['Send weekly report to management'] : [],
@@ -154,3 +156,41 @@ export const seed = () => ({
   })(),
   role: 'Admin',
 });
+
+export const emptyWorkspace = (user) => {
+  const demo = seed();
+  return {
+    ...demo,
+    cfg: {
+      ...demo.cfg,
+      co: 'My workspace',
+      demo: 0,
+      setup: 1,
+      logo: '',
+      ac: '',
+      dh: {},
+      dep: ['General'],
+      des: [],
+    },
+    users: [{
+      id: 1,
+      n: user?.n || 'Workspace admin',
+      e: user?.e || '',
+      r: 'Admin',
+      d: 'General',
+      g: 'Administrator',
+      rt: 0,
+      on: 1,
+      cap: 40,
+      notes: [],
+      links: [],
+    }],
+    projects: [],
+    tasks: [],
+    alog: [],
+    notif: [],
+    arc: [],
+    req: [],
+    sf: [],
+  };
+};

@@ -1,8 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { useApp } from '../../hooks/useApp';
 import ConfirmDialog from './ConfirmDialog';
+import ErrorBoundary from './ErrorBoundary';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function DynamicModalContent({ render, closeModal }) {
+  return render({ closeModal });
+}
 
 export default function Modal(props) {
   const context = useApp();
@@ -95,7 +100,9 @@ export default function Modal(props) {
             onCancel={handleClose}
           />
         ) : typeof activeModal.content === 'function' ? (
-          activeModal.content({ closeModal: handleClose })
+          <ErrorBoundary title="This window could not load" message="Close it and retry. The rest of the workspace is still available.">
+            <DynamicModalContent render={activeModal.content} closeModal={handleClose} />
+          </ErrorBoundary>
         ) : (
           activeModal.content
         )}

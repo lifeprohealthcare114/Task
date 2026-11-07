@@ -26,6 +26,9 @@ export default function ProjectDetailModal({
     log,
     note,
     toast,
+    remoteMode,
+    updateRemoteProject,
+    archiveRemoteProject,
   } = useApp();
 
   const p = S.projects.find((x) => x.id === projectId);
@@ -36,42 +39,43 @@ export default function ProjectDetailModal({
   const hasTasks = S.tasks.some((t) => t.pr === projectId);
   const health = hl(p);
 
+  const saveProjectRecord = async (updatedProject) => {
+    if (remoteMode) {
+      try {
+        await updateRemoteProject(projectId, updatedProject, true);
+        return true;
+      } catch (error) {
+        toast(`Could not update project: ${error.message}`);
+        return false;
+      }
+    }
+    mutateS((curr) => ({
+      ...curr,
+      projects: curr.projects.map((item) => Number(item.id) === Number(projectId) ? updatedProject : item),
+    }));
+    return true;
+  };
+
   // Status or progress update
-  const handleUpdate = (k, v) => {
+  const handleUpdate = async (k, v) => {
     if (!isEditable) return;
     if (k === 's' && v === 'Completed' && S.tasks.some((t) => t.pr === projectId && t.s !== 'Done')) {
       toast('Finish or archive the open tasks first');
       return;
     }
+    const updatedProject = { ...p, [k]: v };
+    if (k === 's' && v === 'Completed') updatedProject.p = 100;
+    if (!await saveProjectRecord(updatedProject)) return;
     log(`${p.n}: ${k === 's' ? 'status' : 'progress'}`, null, p[k], v);
-    mutateS((curr) => {
-      const projects = curr.projects.map((item) => {
-        if (item.id === projectId) {
-          const updated = { ...item, [k]: v };
-          if (k === 's' && v === 'Completed') updated.p = 100;
-          return updated;
-        }
-        return item;
-      });
-      return { ...curr, projects };
-    });
     note(`${p.n} updated`);
   };
 
   // Toggle milestone
-  const handleToggleMilestone = (idx, checked) => {
+  const handleToggleMilestone = async (idx, checked) => {
     if (!isEditable) return;
-    mutateS((curr) => {
-      const projects = curr.projects.map((item) => {
-        if (item.id === projectId) {
-          const ms = [...item.ms];
-          ms[idx] = { ...ms[idx], done: checked ? 1 : 0 };
-          return { ...item, ms };
-        }
-        return item;
-      });
-      return { ...curr, projects };
-    });
+    const ms = [...p.ms];
+    ms[idx] = { ...ms[idx], done: checked ? 1 : 0 };
+    if (!await saveProjectRecord({ ...p, ms })) return;
     log(`${p.n}: milestone ${checked ? 'done' : 'reopened'} - ${p.ms[idx].t}`);
   };
 
@@ -84,16 +88,8 @@ export default function ProjectDetailModal({
           ['Date', 'd', 'date', dt(14)],
         ]}
         submitText="Add milestone"
-        onSubmit={(v) => {
-          mutateS((curr) => {
-            const projects = curr.projects.map((item) => {
-              if (item.id === projectId) {
-                return { ...item, ms: [...item.ms, { t: v.t, d: v.d, done: 0 }] };
-              }
-              return item;
-            });
-            return { ...curr, projects };
-          });
+        onSubmit={async (v) => {
+          if (!await saveProjectRecord({ ...p, ms: [...p.ms, { t: v.t, d: v.d, done: 0 }] })) return false;
           log(`Added milestone ${v.t} to ${p.n}`);
           closeModal();
         }}
@@ -111,19 +107,11 @@ export default function ProjectDetailModal({
           ['Date', 'd', 'date', m.d],
         ]}
         submitText="Save"
-        onSubmit={(v) => {
+        onSubmit={async (v) => {
+          const ms = [...p.ms];
+          ms[idx] = { ...ms[idx], t: v.t, d: v.d };
+          if (!await saveProjectRecord({ ...p, ms })) return false;
           log(`${p.n}: edited milestone ${m.t}`);
-          mutateS((curr) => {
-            const projects = curr.projects.map((item) => {
-              if (item.id === projectId) {
-                const ms = [...item.ms];
-                ms[idx] = { ...ms[idx], t: v.t, d: v.d };
-                return { ...item, ms };
-              }
-              return item;
-            });
-            return { ...curr, projects };
-          });
           closeModal();
         }}
       />
@@ -133,23 +121,15 @@ export default function ProjectDetailModal({
   // Delete milestone
   const handleDeleteMilestone = (idx) => {
     const m = p.ms[idx];
-    openConfirm(`Remove milestone ${m.t}?`, () => {
-      mutateS((curr) => {
-        const projects = curr.projects.map((item) => {
-          if (item.id === projectId) {
-            const ms = item.ms.filter((_, i) => i !== idx);
-            return { ...item, ms };
-          }
-          return item;
-        });
-        return { ...curr, projects };
-      });
+    openConfirm(`Remove milestone ${m.t}?`, async () => {
+      const ms = p.ms.filter((_, i) => i !== idx);
+      if (!await saveProjectRecord({ ...p, ms })) return;
       log(`${p.n}: removed milestone ${m.t}`);
     });
   };
 
   // Add / Remove member
-  const handleMemberChange = (uid, add) => {
+  const handleMemberChange = async (uid, add) => {
     const userId = +uid;
     if (!userId || !isEditable) return;
     if (!add) {
@@ -159,53 +139,25 @@ export default function ProjectDetailModal({
         return;
       }
     }
-    mutateS((curr) => {
-      const projects = curr.projects.map((item) => {
-        if (item.id === projectId) {
-          const team = add ? [...item.team, userId] : item.team.filter((i) => i !== userId);
-          return { ...item, team };
-        }
-        return item;
-      });
-      return { ...curr, projects };
-    });
+    const team = add ? [...new Set([...(p.team || []), userId])] : (p.team || []).filter((i) => Number(i) !== userId);
+    await saveProjectRecord({ ...p, team });
   };
 
   // Extension request / approve
-  const handleExtensionRequest = (newDate, reason) => {
+  const handleExtensionRequest = async (newDate, reason) => {
     if (newDate <= eff(p)) {
       toast('Pick a date after the current deadline');
       return;
     }
     if (role === 'Admin') {
+      if (!await saveProjectRecord({ ...p, ext: [...p.ext, { d: newDate, r: reason, by: me.n }], req: null })) return;
       log(`Extended deadline of ${p.n}`, null, fd(eff(p)), fd(newDate));
-      mutateS((curr) => {
-        const projects = curr.projects.map((item) => {
-          if (item.id === projectId) {
-            return {
-              ...item,
-              ext: [...item.ext, { d: newDate, r: reason, by: me.n }],
-              req: null,
-            };
-          }
-          return item;
-        });
-        return { ...curr, projects };
-      });
       note(`Deadline extended to ${fd(newDate)}: ${p.n}`);
     } else {
       const lv = role === 'Employee' ? 'm' : 'a';
       const reqObj = { d: newDate, r: reason, by: me.n, uid: me.id, lv };
+      if (!await saveProjectRecord({ ...p, req: reqObj })) return;
       log(`Requested extension of ${p.n} to ${fd(newDate)}`);
-      mutateS((curr) => {
-        const projects = curr.projects.map((item) => {
-          if (item.id === projectId) {
-            return { ...item, req: reqObj };
-          }
-          return item;
-        });
-        return { ...curr, projects };
-      });
       const notifyUids = [
         me.id,
         ...S.users.filter((u) => u.r === 'Admin' || u.r === 'CEO').map((u) => u.id),
@@ -214,34 +166,14 @@ export default function ProjectDetailModal({
     }
   };
 
-  const handleExtensionDecision = (approved) => {
+  const handleExtensionDecision = async (approved) => {
     if (!canApr('p', p)) return;
     if (approved) {
+      if (!await saveProjectRecord({ ...p, ext: [...p.ext, { d: p.req.d, r: p.req.r, by: `${p.req.by}, approved by ${me.n}` }], req: null })) return;
       log(`Approved extension of ${p.n}`, null, fd(eff(p)), fd(p.req.d));
-      mutateS((curr) => {
-        const projects = curr.projects.map((item) => {
-          if (item.id === projectId) {
-            return {
-              ...item,
-              ext: [...item.ext, { d: item.req.d, r: item.req.r, by: `${item.req.by}, approved by ${me.n}` }],
-              req: null,
-            };
-          }
-          return item;
-        });
-        return { ...curr, projects };
-      });
     } else {
+      if (!await saveProjectRecord({ ...p, req: null })) return;
       log(`Rejected extension of ${p.n}`);
-      mutateS((curr) => {
-        const projects = curr.projects.map((item) => {
-          if (item.id === projectId) {
-            return { ...item, req: null };
-          }
-          return item;
-        });
-        return { ...curr, projects };
-      });
     }
     note(`Extension ${approved ? 'approved' : 'rejected'}: ${p.n}`, [
       me.id,
@@ -255,7 +187,19 @@ export default function ProjectDetailModal({
       `Archive project ${p.n} and its tasks? ${
         role === 'Admin' ? 'You can restore it from the Archive page.' : 'Only an admin can restore it.'
       }`,
-      () => {
+      async () => {
+        if (remoteMode) {
+          try {
+            await archiveRemoteProject(projectId);
+          } catch (error) {
+            toast(`Could not archive project: ${error.message}`);
+            return;
+          }
+          log(`Archived project ${p.n}`);
+          toast('Project archived');
+          closeModal();
+          return;
+        }
         mutateS((curr) => {
           const archivedProj = curr.projects.find((x) => x.id === projectId);
           const remainingProjects = curr.projects.filter((x) => x.id !== projectId);

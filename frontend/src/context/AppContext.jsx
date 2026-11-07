@@ -1,12 +1,38 @@
 import React, { createContext, useReducer, useEffect, useCallback, useMemo } from 'react';
-import { seed } from '../data/seed';
+import { emptyWorkspace, seed } from '../data/seed';
 import { dt, fd, dif, nw, eff, fin, late } from '../utils/dateUtils';
 import { dv } from '../utils/uiUtils';
 import { checkReminders } from '../utils/authUtils';
+import { api, apiEnabled } from '../api/client';
 
 export const AppContext = createContext(null);
 
-const INITIAL_SEED = seed();
+const INITIAL_SEED = apiEnabled ? emptyWorkspace() : seed();
+const findRowVersion = (workspace, collection, id) => {
+  if (!workspace || id == null) return undefined;
+  const archiveKey = collection === 'projects' ? 'p' : collection === 'tasks' ? 't' : null;
+  const rows = [
+    ...(workspace[collection] || []),
+    ...(archiveKey ? workspace.arc?.[archiveKey] || [] : []),
+  ];
+  return rows.find((row) => Number(row.id) === Number(id))?._version;
+};
+const applyRowVersions = (workspace, rowVersions = {}) => {
+  const updateRows = (rows = [], versions = {}) => rows.map((row) => (
+    versions[row.id] ? { ...row, _version: versions[row.id] } : row
+  ));
+  return {
+    ...workspace,
+    users: updateRows(workspace.users, rowVersions.users),
+    projects: updateRows(workspace.projects, rowVersions.projects),
+    tasks: updateRows(workspace.tasks, rowVersions.tasks),
+    arc: {
+      ...workspace.arc,
+      p: updateRows(workspace.arc?.p, rowVersions.projects),
+      t: updateRows(workspace.arc?.t, rowVersions.tasks),
+    },
+  };
+};
 
 const initialState = {
   S: INITIAL_SEED,
@@ -19,6 +45,10 @@ const initialState = {
   DR: 0,
   BK: [], // array of selected task IDs
   sidebarCollapsed: typeof window !== 'undefined' && window.innerWidth <= 860,
+  remoteStatus: apiEnabled ? 'checking' : 'demo',
+  remoteError: '',
+  remoteVersion: null,
+  remoteWorkspaceId: null,
   activeDropdown: null, // 'bl', 'um', 'sr', or null
   modal: null, // { title, content, onConfirm, confirmText, isConfirm, width }
   modalStack: [],
@@ -56,6 +86,10 @@ export function appReducer(state, action) {
         me: null,
         role: 'Admin',
         route: 'login',
+        remoteStatus: apiEnabled ? 'signed-out' : 'demo',
+        remoteError: '',
+        remoteVersion: null,
+        remoteWorkspaceId: null,
         Fl: {},
         Q: '',
         BK: [],
@@ -202,6 +236,56 @@ export function appReducer(state, action) {
       };
     }
 
+    case 'SET_REMOTE_STATUS': {
+      return { ...state, remoteStatus: action.payload.status, remoteError: action.payload.error || '' };
+    }
+
+    case 'SET_REMOTE_VERSION': {
+      return { ...state, remoteVersion: action.payload };
+    }
+
+    case 'SYNC_REMOTE_VERSIONS': {
+      const { rowVersions = {}, version } = action.payload;
+      const S = applyRowVersions(state.S, rowVersions);
+      const me = state.me ? S.users.find((user) => Number(user.id) === Number(state.me.id)) || state.me : null;
+      return { ...state, S, me, remoteVersion: version ?? state.remoteVersion };
+    }
+
+    case 'HYDRATE_REMOTE': {
+      const payload = action.payload;
+      const S = payload.needsWorkspace ? emptyWorkspace(payload.user) : payload.S;
+      const user = payload.needsWorkspace
+        ? S.users[0]
+        : (S.users || []).find((item) => Number(item.id) === Number(payload.user.id)) || payload.user;
+      return {
+        ...state,
+        S,
+        me: user,
+        role: user.r || 'Employee',
+        route: user.r === 'CEO' ? 'exec' : 'overview',
+        Fl: {}, Q: '', BK: [], activeDropdown: null, modal: null, modalStack: [],
+        remoteStatus: payload.needsWorkspace ? 'needs-workspace' : 'ready',
+        remoteError: '',
+        remoteVersion: payload.version ?? null,
+        remoteWorkspaceId: payload.workspaceId ?? null,
+      };
+    }
+
+    case 'HYDRATE_REMOTE_DATA': {
+      const { S, user } = action.payload;
+      const currentUser = (S.users || []).find((item) => Number(item.id) === Number(user.id)) || user;
+      return {
+        ...state,
+        S,
+        me: currentUser,
+        role: currentUser.r || 'Employee',
+        remoteStatus: 'ready',
+        remoteError: '',
+        remoteVersion: action.payload.version,
+        remoteWorkspaceId: action.payload.workspaceId,
+      };
+    }
+
     case 'SET_BULK_SELECTION': {
       return {
         ...state,
@@ -233,12 +317,360 @@ export function appReducer(state, action) {
 
 export function AppProvider({ children, initialState: hydratedState }) {
   const [state, dispatch] = useReducer(appReducer, hydratedState || initialState);
+  const [syncStatus, setSyncStatus] = React.useState('idle');
+  const remoteVersionRef = React.useRef(null);
+  const remoteRevisionRef = React.useRef(null);
+  const workspaceIdRef = React.useRef(null);
+  const lastSavedJsonRef = React.useRef('');
+  const saveInFlightRef = React.useRef(false);
+  const resourceMutationCountRef = React.useRef(0);
+  const resourceMutationQueueRef = React.useRef(Promise.resolve());
+  const authIdentityRef = React.useRef(null);
   const { S, me, role, route, Fl, Q, TB, DR, BK, sidebarCollapsed, activeDropdown, modal, toast: toastState } = state;
+  const appStateRef = React.useRef(state);
+  appStateRef.current = state;
 
   // Toast helper
   const toast = useCallback((msg) => {
     dispatch({ type: 'SHOW_TOAST', payload: msg });
   }, []);
+
+  const makeRemoteSnapshot = useCallback((workspace) => ({
+    ...workspace,
+    users: (workspace.users || []).map((user) => {
+      const { pw: _pw, password: _password, password_hash: _passwordHash, fails: _fails, lock: _lock, ...safeUser } = user;
+      return safeUser;
+    }),
+  }), []);
+
+  const hydrateRemote = useCallback((result, preserveView = false) => {
+    const snapshot = makeRemoteSnapshot(result.state);
+    const authIdentity = authIdentityRef.current;
+    const member = result.member || snapshot.users.find((user) => Number(user.id) === 1);
+    const user = member ? { ...member, ...(authIdentity?.authUserId ? { authUserId: authIdentity.authUserId } : {}) } : member;
+    appStateRef.current = { ...appStateRef.current, S: snapshot, me: user };
+    remoteVersionRef.current = result.version;
+    remoteRevisionRef.current = result.revision ?? remoteRevisionRef.current;
+    workspaceIdRef.current = result.workspaceId;
+    lastSavedJsonRef.current = JSON.stringify(snapshot);
+    setSyncStatus('idle');
+    dispatch({
+      type: preserveView ? 'HYDRATE_REMOTE_DATA' : 'HYDRATE_REMOTE',
+      payload: { S: snapshot, user, version: result.version, workspaceId: result.workspaceId },
+    });
+  }, [makeRemoteSnapshot]);
+
+  const loadRemoteWorkspace = useCallback(async (preserveView = false) => {
+    const result = await api.workspace();
+    hydrateRemote(result, preserveView);
+    return result;
+  }, [hydrateRemote]);
+
+  const hydrateNeedsWorkspace = useCallback((session) => {
+    authIdentityRef.current = session.user;
+    remoteVersionRef.current = null;
+    remoteRevisionRef.current = null;
+    workspaceIdRef.current = null;
+    lastSavedJsonRef.current = '';
+    dispatch({ type: 'HYDRATE_REMOTE', payload: { user: session.user, needsWorkspace: true } });
+  }, []);
+
+  const acceptAuthResponse = useCallback(async (session) => {
+    authIdentityRef.current = session.user;
+    if (session.needsWorkspace || !session.workspaceId) {
+      hydrateNeedsWorkspace(session);
+      return session;
+    }
+    await loadRemoteWorkspace();
+    return session;
+  }, [hydrateNeedsWorkspace, loadRemoteWorkspace]);
+
+  useEffect(() => {
+    if (!apiEnabled || hydratedState) return undefined;
+    let active = true;
+    api.session().then(async (session) => {
+      if (!active) return;
+      if (!session.authenticated) {
+        dispatch({ type: 'SET_REMOTE_STATUS', payload: { status: 'signed-out' } });
+        return;
+      }
+      authIdentityRef.current = session.user;
+      if (session.needsWorkspace || !session.workspaceId) {
+        hydrateNeedsWorkspace(session);
+        return;
+      }
+      try {
+        await loadRemoteWorkspace();
+      } catch (error) {
+        if (active) dispatch({ type: 'SET_REMOTE_STATUS', payload: { status: 'error', error: error.message } });
+      }
+    }).catch((error) => {
+      if (active && error.status === 401) {
+        dispatch({ type: 'SET_REMOTE_STATUS', payload: { status: 'signed-out' } });
+      } else if (active) {
+        dispatch({ type: 'SET_REMOTE_STATUS', payload: { status: 'error', error: error.message } });
+      }
+    });
+    return () => { active = false; };
+  }, [hydratedState, hydrateNeedsWorkspace, loadRemoteWorkspace]);
+
+  const loginRemote = useCallback(async (email, password) => {
+    const session = await api.login(email, password);
+    return acceptAuthResponse(session);
+  }, [acceptAuthResponse]);
+
+  const registerRemote = useCallback(async (fullName, email, password) => {
+    const session = await api.register(fullName, email, password);
+    if (!session.confirmationRequired) await acceptAuthResponse(session);
+    return session;
+  }, [acceptAuthResponse]);
+
+  const acceptRemoteInvite = useCallback(async (accessToken, refreshToken, password) => {
+    const session = await api.acceptInvite(accessToken, refreshToken, password);
+    await acceptAuthResponse(session);
+    return session;
+  }, [acceptAuthResponse]);
+
+  const confirmRemoteEmail = useCallback(async (accessToken, refreshToken) => {
+    const session = await api.confirmEmail(accessToken, refreshToken);
+    await acceptAuthResponse(session);
+    return session;
+  }, [acceptAuthResponse]);
+
+  const createRemoteWorkspace = useCallback(async (name) => {
+    const current = makeRemoteSnapshot(S);
+    current.cfg = { ...current.cfg, co: name, demo: 0, setup: 1 };
+    const result = await api.createWorkspace(name, current);
+    hydrateRemote(result);
+    return result;
+  }, [S, makeRemoteSnapshot, hydrateRemote]);
+
+  const retryBootstrap = useCallback(async () => {
+    dispatch({ type: 'SET_REMOTE_STATUS', payload: { status: 'checking' } });
+    try {
+      const session = await api.session();
+      if (!session.authenticated) {
+        dispatch({ type: 'SET_REMOTE_STATUS', payload: { status: 'signed-out' } });
+        return;
+      }
+      authIdentityRef.current = session.user;
+      if (session.needsWorkspace || !session.workspaceId) hydrateNeedsWorkspace(session);
+      else await loadRemoteWorkspace();
+    } catch (error) {
+      dispatch({ type: 'SET_REMOTE_STATUS', payload: { status: 'error', error: error.message } });
+    }
+  }, [hydrateNeedsWorkspace, loadRemoteWorkspace]);
+
+  const reloadRemoteWorkspace = useCallback(async () => {
+    try {
+      await loadRemoteWorkspace(true);
+      toast('Workspace reloaded');
+    } catch (error) {
+      setSyncStatus('error');
+      toast(`Could not reload: ${error.message}`);
+    }
+  }, [loadRemoteWorkspace, toast]);
+
+  const inviteRemoteMember = useCallback(async (member) => {
+    const result = await api.inviteMember(member);
+    hydrateRemote(result, true);
+    return result.item;
+  }, [hydrateRemote]);
+
+  const runRemoteResourceMutation = useCallback((request, preserveView = true) => {
+    setSyncStatus('pending');
+    resourceMutationCountRef.current += 1;
+    const queued = resourceMutationQueueRef.current.then(async () => {
+      while (saveInFlightRef.current) await new Promise((resolve) => setTimeout(resolve, 40));
+      const result = await request(remoteVersionRef.current, appStateRef.current.S);
+      hydrateRemote(result, preserveView);
+      setSyncStatus('saved');
+      setTimeout(() => setSyncStatus((current) => current === 'saved' ? 'idle' : current), 2000);
+      return result;
+    });
+    resourceMutationQueueRef.current = queued.catch(() => {});
+    return queued.catch((error) => {
+      setSyncStatus(error.status === 409 ? 'conflict' : 'error');
+      throw error;
+    }).finally(() => {
+      resourceMutationCountRef.current = Math.max(0, resourceMutationCountRef.current - 1);
+    });
+  }, [hydrateRemote]);
+
+  const createRemoteProject = useCallback(async (project) => {
+    const result = await runRemoteResourceMutation((version) => api.createProject(project, version));
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const updateRemoteProject = useCallback(async (id, project, preserveView = false) => {
+    const result = await runRemoteResourceMutation((version, workspace) => api.updateProject(id, project, version, findRowVersion(workspace, 'projects', id)), preserveView);
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const archiveRemoteProject = useCallback(async (id) => {
+    const result = await runRemoteResourceMutation((version, workspace) => api.archiveProject(id, version, findRowVersion(workspace, 'projects', id)));
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const restoreRemoteProject = useCallback(async (id) => {
+    const result = await runRemoteResourceMutation((version, workspace) => api.restoreProject(id, version, findRowVersion(workspace, 'projects', id)));
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const createRemoteTask = useCallback(async (task) => {
+    const result = await runRemoteResourceMutation((version) => api.createTask(task, version));
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const updateRemoteTask = useCallback(async (id, task) => {
+    const result = await runRemoteResourceMutation((version, workspace) => api.updateTask(id, task, version, findRowVersion(workspace, 'tasks', id)));
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const archiveRemoteTask = useCallback(async (id) => {
+    const result = await runRemoteResourceMutation((version, workspace) => api.archiveTask(id, version, findRowVersion(workspace, 'tasks', id)));
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const restoreRemoteTask = useCallback(async (id) => {
+    const result = await runRemoteResourceMutation((version, workspace) => api.restoreTask(id, version, findRowVersion(workspace, 'tasks', id)));
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const updateRemoteMember = useCallback(async (id, patch) => {
+    const result = await runRemoteResourceMutation((version, workspace) => api.updateUser(id, patch, version, findRowVersion(workspace, 'users', id)));
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const archiveRemoteMember = useCallback(async (id) => {
+    const result = await runRemoteResourceMutation((version, workspace) => api.archiveUser(id, version, findRowVersion(workspace, 'users', id)));
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const updateRemoteProfile = useCallback(async (patch) => {
+    const result = await runRemoteResourceMutation((version, workspace) => api.updateMyProfile(patch, version, findRowVersion(workspace, 'users', appStateRef.current.me?.id)));
+    return result.item;
+  }, [runRemoteResourceMutation]);
+  const updateRemoteSettings = useCallback(async (patch) => {
+    const result = await runRemoteResourceMutation((version) => api.updateSettings(patch, version));
+    return result.settings;
+  }, [runRemoteResourceMutation]);
+  const updateRemoteRole = useCallback(async (roleName, permission) => {
+    const result = await runRemoteResourceMutation((version) => api.updateRole(roleName, permission, version));
+    return result.permission;
+  }, [runRemoteResourceMutation]);
+
+  const resetRemoteMemberPassword = useCallback((id) => api.resetMemberPassword(id), []);
+  const changeRemotePassword = useCallback((password) => api.changePassword(password), []);
+  const uploadRemoteAttachment = useCallback(async (taskId, file) => {
+    setSyncStatus('uploading');
+    try {
+      const result = await api.uploadAttachment(taskId, file);
+      hydrateRemote(result, true);
+      toast('File attached to the task');
+      return result.attachment;
+    } catch (error) {
+      setSyncStatus('error');
+      throw error;
+    }
+  }, [hydrateRemote, toast]);
+  const getRemoteAttachmentUrl = useCallback((taskId, attachmentId) => api.attachmentDownload(taskId, attachmentId), []);
+
+  const retryRemoteSave = useCallback(async () => {
+    if (saveInFlightRef.current || resourceMutationCountRef.current || !state.remoteWorkspaceId) return;
+    saveInFlightRef.current = true;
+    setSyncStatus('pending');
+    try {
+      const snapshot = makeRemoteSnapshot(S);
+      const result = await api.saveWorkspace(snapshot, remoteVersionRef.current);
+      remoteVersionRef.current = result.version;
+      remoteRevisionRef.current = result.revision ?? remoteRevisionRef.current;
+      const syncedSnapshot = applyRowVersions(appStateRef.current.S, result.rowVersions);
+      const currentUser = appStateRef.current.me
+        ? syncedSnapshot.users.find((item) => Number(item.id) === Number(appStateRef.current.me.id)) || appStateRef.current.me
+        : null;
+      appStateRef.current = { ...appStateRef.current, S: syncedSnapshot, me: currentUser, remoteVersion: result.version };
+      lastSavedJsonRef.current = JSON.stringify(snapshot);
+      dispatch({ type: 'SYNC_REMOTE_VERSIONS', payload: { rowVersions: result.rowVersions, version: result.version } });
+      setSyncStatus('saved');
+      setTimeout(() => setSyncStatus((current) => current === 'saved' ? 'idle' : current), 2000);
+    } catch (error) {
+      setSyncStatus(error.status === 409 ? 'conflict' : 'error');
+      toast(`Could not save changes: ${error.message}`);
+    } finally {
+      saveInFlightRef.current = false;
+    }
+  }, [S, state.remoteWorkspaceId, makeRemoteSnapshot, toast]);
+  useEffect(() => {
+    if (!apiEnabled || state.remoteStatus !== 'ready' || !state.remoteWorkspaceId) return undefined;
+    const snapshot = makeRemoteSnapshot(S);
+    const serialized = JSON.stringify(snapshot);
+    if (serialized === lastSavedJsonRef.current) return undefined;
+    setSyncStatus('pending');
+    let cancelled = false;
+    let timer;
+    const save = async () => {
+      if (saveInFlightRef.current || resourceMutationCountRef.current) {
+        timer = setTimeout(save, 120);
+        return;
+      }
+      saveInFlightRef.current = true;
+      try {
+        const result = await api.saveWorkspace(snapshot, remoteVersionRef.current);
+        remoteVersionRef.current = result.version;
+        remoteRevisionRef.current = result.revision ?? remoteRevisionRef.current;
+        const syncedSnapshot = applyRowVersions(appStateRef.current.S, result.rowVersions);
+        const currentUser = appStateRef.current.me
+          ? syncedSnapshot.users.find((item) => Number(item.id) === Number(appStateRef.current.me.id)) || appStateRef.current.me
+          : null;
+        appStateRef.current = { ...appStateRef.current, S: syncedSnapshot, me: currentUser, remoteVersion: result.version };
+        lastSavedJsonRef.current = serialized;
+        dispatch({ type: 'SYNC_REMOTE_VERSIONS', payload: { rowVersions: result.rowVersions, version: result.version } });
+        if (!cancelled) {
+          setSyncStatus('saved');
+          setTimeout(() => setSyncStatus((current) => current === 'saved' ? 'idle' : current), 2000);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setSyncStatus(error.status === 409 ? 'conflict' : 'error');
+          dispatch({ type: 'SHOW_TOAST', payload: `Could not save changes: ${error.message}` });
+        }
+      } finally {
+        saveInFlightRef.current = false;
+      }
+    };
+    timer = setTimeout(save, 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [S, state.remoteStatus, state.remoteWorkspaceId, makeRemoteSnapshot]);
+
+  useEffect(() => {
+    if (!apiEnabled || state.remoteStatus !== 'ready' || !state.remoteWorkspaceId) return undefined;
+    let cancelled = false;
+    const pollVersion = async () => {
+      if (cancelled || document.visibilityState === 'hidden' || saveInFlightRef.current || resourceMutationCountRef.current) return;
+      try {
+        const result = await api.workspaceVersion();
+        if (cancelled || result.revision === remoteRevisionRef.current) return;
+        const localSnapshot = makeRemoteSnapshot(S);
+        if (JSON.stringify(localSnapshot) !== lastSavedJsonRef.current) {
+          setSyncStatus('conflict');
+          return;
+        }
+        await loadRemoteWorkspace(true);
+      } catch (error) {
+        if (cancelled) return;
+        if (error.status === 401) {
+          await api.logout().catch(() => {});
+          dispatch({ type: 'LOGOUT' });
+        } else if (error.status >= 500) {
+          setSyncStatus('error');
+        }
+      }
+    };
+    const timer = window.setInterval(pollVersion, 30000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') pollVersion();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [S, state.remoteStatus, state.remoteWorkspaceId, makeRemoteSnapshot, loadRemoteWorkspace]);
 
   useEffect(() => {
     if (toastState.visible) {
@@ -457,7 +889,7 @@ export function AppProvider({ children, initialState: hydratedState }) {
         x &&
           x.req &&
           (role === 'Admin' ||
-            role === 'CEO' ||
+            (role === 'CEO' && cap('approve')) ||
             (role === 'Manager' &&
               cap('approve') &&
               x.req.lv === 'm' &&
@@ -545,12 +977,23 @@ export function AppProvider({ children, initialState: hydratedState }) {
     [S, log, vis, mutateS, toast]
   );
 
-  const logoutUser = useCallback(() => {
-    log('Signed out');
+  const logoutUser = useCallback(async () => {
+    if (apiEnabled) {
+      try {
+        await api.logout();
+      } catch (error) {
+        toast(`Could not sign out: ${error.message}`);
+        return;
+      }
+    } else {
+      log('Signed out');
+    }
     dispatch({ type: 'LOGOUT' });
-  }, [log]);
+    setSyncStatus('idle');
+  }, [log, toast]);
 
   const resetAllData = useCallback(() => {
+    if (apiEnabled) return;
     dispatch({ type: 'RESET_ALL_DATA' });
     toast('Demo data reset');
   }, [toast]);
@@ -571,6 +1014,36 @@ export function AppProvider({ children, initialState: hydratedState }) {
       activeDropdown,
       modal,
       toastState,
+      remoteMode: apiEnabled,
+      remoteStatus: state.remoteStatus,
+      remoteError: state.remoteError,
+      syncStatus,
+      loginRemote,
+      registerRemote,
+      acceptRemoteInvite,
+      confirmRemoteEmail,
+      createRemoteWorkspace,
+      retryBootstrap,
+      reloadRemoteWorkspace,
+      inviteRemoteMember,
+      resetRemoteMemberPassword,
+      changeRemotePassword,
+      createRemoteProject,
+      updateRemoteProject,
+      archiveRemoteProject,
+      restoreRemoteProject,
+      createRemoteTask,
+      updateRemoteTask,
+      archiveRemoteTask,
+      restoreRemoteTask,
+      updateRemoteMember,
+      archiveRemoteMember,
+      updateRemoteProfile,
+      updateRemoteSettings,
+      updateRemoteRole,
+      uploadRemoteAttachment,
+      getRemoteAttachmentUrl,
+      retryRemoteSave,
       dispatch,
       setFilter,
       toast,
@@ -630,6 +1103,33 @@ export function AppProvider({ children, initialState: hydratedState }) {
       activeDropdown,
       modal,
       toastState,
+      syncStatus,
+      loginRemote,
+      registerRemote,
+      acceptRemoteInvite,
+      confirmRemoteEmail,
+      createRemoteWorkspace,
+      retryBootstrap,
+      reloadRemoteWorkspace,
+      inviteRemoteMember,
+      resetRemoteMemberPassword,
+      changeRemotePassword,
+      createRemoteProject,
+      updateRemoteProject,
+      archiveRemoteProject,
+      restoreRemoteProject,
+      createRemoteTask,
+      updateRemoteTask,
+      archiveRemoteTask,
+      restoreRemoteTask,
+      updateRemoteMember,
+      archiveRemoteMember,
+      updateRemoteProfile,
+      updateRemoteSettings,
+      updateRemoteRole,
+      uploadRemoteAttachment,
+      getRemoteAttachmentUrl,
+      retryRemoteSave,
       setFilter,
       toast,
       note,

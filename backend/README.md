@@ -1,45 +1,109 @@
-# Orvexa backend handoff
+# Orvexa API and Supabase
 
-The React workspace is currently a demo prototype. It initializes from `frontend/src/data/seed.js` and keeps edits in memory. It has no production API, server persistence, or server authentication yet. Do not deploy the demo account data as a production identity store.
+This directory contains the Node.js API, Supabase migrations, and backend checks. The React app uses this API when `VITE_API_BASE_URL` is set. No project credentials are included.
 
-## Frontend integration contract
+## Requirements
 
-Use `VITE_API_BASE_URL` as the API origin. The frontend should restore the signed-in session before rendering protected routes, then load the current workspace. Recommended endpoints:
+- Node.js 22.13 or later
+- A Supabase project with Auth, Postgres, and private Storage
+- A verified email provider configured in Supabase Auth before inviting real users
+
+## Supabase setup
+
+1. Copy `backend/.env.example` to `backend/.env` and enter the Supabase project URL, anon key, service role key, and a generated session encryption key. The service role key is server-only; never use it in a `VITE_` variable or browser code.
+2. Apply both files in `backend/supabase/migrations/` in filename order. In the Supabase SQL Editor, run `202611060001_initial_schema.sql` first and then `202611060002_record_level_storage.sql`. With the Supabase CLI, run these commands from `backend/`:
+
+   ```sh
+   supabase login
+   supabase link --project-ref YOUR_PROJECT_REF
+   supabase db push --remote
+   ```
+3. Configure the Supabase Auth site URL and allowed redirect URLs for the frontend. Set the minimum password length to at least 12, choose the email confirmation policy, and configure SMTP before sending invitations or password reset emails.
+4. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_API_BASE_URL` to the API origin. Set `APP_ORIGINS` on the backend to the exact frontend origin. For separate frontend and API sites, use HTTPS and `SESSION_COOKIE_SAME_SITE=none`.
+
+Generate a session key with:
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
+
+The project has no development database credentials or production seed users. The first signed-in account that creates a workspace becomes its Admin. Admins add real colleagues from **Users**; Supabase sends each person an invitation so they can set their own password.
+
+## Run locally
+
+In `backend/`:
+
+```sh
+npm ci
+npm run dev
+```
+
+In `frontend/`:
+
+```sh
+npm ci
+npm run dev
+```
+
+The backend can start without Supabase values so `/health/live` works; authenticated API routes stay unavailable until the environment is configured. `/health/ready` reports whether the database is reachable.
+
+## Production deployment
+
+The API includes a production Dockerfile. Build it from the `backend/` directory with `docker build -t orvexa-api .`, then deploy it with the environment values in `.env.example`. Set `NODE_ENV=production`, `APP_ORIGINS` to the deployed frontend origin, use HTTPS, and set `SESSION_COOKIE_SAME_SITE=none` when the sites are cross-site. The container exposes port 3000 and provides a liveness health check at `/health/live`; use `/health/ready` for readiness checks.
+
+Build the frontend with `npm run build` from `frontend/` and publish `frontend/dist` on a static host. Configure `VITE_API_BASE_URL` to the public API origin at build time. `VITE_DEMO_MODE` must be unset for production. Confirm the host preserves single-page-app fallback routing and does not cache authenticated API responses.
+
+Before inviting users, test sign-up, email confirmation, password reset, invite acceptance, session renewal, file upload/download, and workspace access with non-admin roles against the deployed Supabase project. Enable Supabase backups and point-in-time recovery appropriate to the business data before launch.
+
+## API routes
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/session` | Restore the current session; return `401` when signed out |
-| `POST` | `/api/auth/login` | Validate credentials and create a session |
-| `POST` | `/api/auth/logout` | Revoke the current session |
-| `GET` | `/api/workspace` | Load workspace data and the authenticated user's effective permissions |
-| `PATCH` | `/api/users/:id` | Update profile, role, active state, or reporting line |
-| `POST` | `/api/projects` | Create a project |
-| `PATCH` / `DELETE` | `/api/projects/:id` | Update or archive a project |
-| `POST` | `/api/tasks` | Create a task |
-| `PATCH` / `DELETE` | `/api/tasks/:id` | Update or archive a task |
-| `POST` | `/api/tasks/:id/attachments` | Request an upload target and persist file metadata |
+| `POST` | `/api/auth/register` | Create an Auth account |
+| `POST` | `/api/auth/login` | Sign in and issue an encrypted HttpOnly cookie |
+| `POST` | `/api/auth/confirm-email` | Complete an email confirmation |
+| `POST` | `/api/auth/accept-invite` | Accept an invitation or reset link and set a password |
+| `POST` | `/api/auth/logout` | Revoke the session and clear the cookie |
+| `GET` | `/api/auth/session` | Restore the signed-in user and workspace context |
+| `POST` | `/api/auth/password-reset` | Send a password reset email without account enumeration |
+| `PUT` | `/api/auth/password` | Change the signed-in user's password |
+| `POST` | `/api/workspace` | Create the first workspace |
+| `GET` | `/api/workspace` | Load the role-scoped workspace snapshot |
+| `GET` | `/api/workspace/version` | Check the latest workspace revision |
+| `PUT` | `/api/workspace` | Save cross-cutting workspace changes |
+| `GET` | `/api/workspace/audit` | Read audit events |
+| `GET`, `POST`, `PATCH`, `DELETE` | `/api/projects` | List, create, update, and archive projects |
+| `GET`, `POST`, `PATCH`, `DELETE` | `/api/tasks` | List, create, update, and archive tasks |
+| `POST` | `/api/projects/:id/restore` | Restore an archived project and its tasks (Admin) |
+| `POST` | `/api/tasks/:id/restore` | Restore an archived task (Admin) |
+| `GET`, `PATCH`, `DELETE` | `/api/employees` | List, update, and archive workspace members |
+| `GET`, `PATCH` | `/api/employees/me` | Read and update the signed-in member profile |
+| `POST` | `/api/employees/invitations` | Invite a workspace member (Admin) |
+| `POST` | `/api/employees/:id/password-reset` | Send a member password reset (Admin) |
+| `GET`, `PATCH` | `/api/settings` | Read and update workspace settings |
+| `GET`, `PATCH` | `/api/roles` | Read and update role permissions |
+| `GET` | `/api/activity` | Read role-scoped activity |
+| `GET` | `/api/reports/summary` | Read project, task, workload, and member totals |
+| `POST` | `/api/tasks/:taskId/attachments` | Create a signed private upload |
+| `POST` | `/api/tasks/:taskId/attachments/:attachmentId/complete` | Verify and link an uploaded file |
+| `GET` | `/api/tasks/:taskId/attachments/:attachmentId/download` | Create a short-lived private download URL |
 
-The workspace response should include `cfg`, `users` (never password hashes), `projects`, `tasks`, `perm`, `notif`, `alog`, `sf`, `req`, and `arc`, or a documented equivalent. Role and record authorization must be enforced by the API for every request. Browser checks are only for presentation.
+Project, task, and member lists accept `page`, `pageSize`, `q`, and `includeArchived` where applicable. `/api/users` remains an alias for `/api/employees`.
 
-## Security requirements
+## Storage and concurrency
 
-- Store password hashes server-side with a modern password hashing algorithm. Never return hashes or temporary credentials in workspace responses.
-- Use an `HttpOnly`, `Secure`, `SameSite` session cookie. Protect cookie-authenticated writes against CSRF. Do not persist session tokens in `localStorage`.
-- Issue password resets and temporary credentials through a backend-controlled, expiring flow. The frontend's Web Crypto password generator is demo behavior only.
-- Enforce role permissions, ownership, active-user status, and archive rules in the backend. Treat every submitted ID and role as untrusted.
-- Validate upload authorization, file size/type, storage keys, and download access on the server. Prefer signed upload/download URLs.
+The migrations create Auth profiles, workspace membership, row-versioned project/task/member records, workspace settings, audit events, attachment metadata, indexes, RLS policies, and the private `task-attachments` bucket. The browser has no direct table access. The API verifies each Supabase session, resolves active membership, applies role scoping, validates references and permissions, and uses the server-only key for transactional writes.
 
-## Loading, saves, retries, and recovery
+Project, task, and member writes use `If-Record-Match` row versions and are applied atomically with audit events. Settings and other shared workspace data use `If-Match` document versions. A stale write returns `409 VERSION_CONFLICT`; the client asks the user to reload instead of overwriting newer data. The document stores smaller shared collections while the high-change project, task, and member records have dedicated rows.
 
-- Startup sequence: show a loading state while calling `GET /api/session`; when authenticated, call `GET /api/workspace`; otherwise show sign-in. Do not briefly render seeded or protected data while session restoration is pending.
-- Give read requests a bounded retry with backoff for network errors and `5xx` responses. Do not retry authentication failures or validation errors.
-- For writes, show pending/success/failure feedback. Roll back optimistic UI changes or reload the affected record after a failed save. Retry a write only with an idempotency key so a timeout cannot create duplicates.
-- Use a consistent error response such as `{ "error": { "code": "VALIDATION_FAILED", "message": "...", "fields": {}, "requestId": "..." } }`. Display actionable messages and log the request ID without exposing server internals.
-- Return `401` for expired sessions, `403` for denied actions, `404` for missing records, `409` for stale/conflicting updates, and `422` for validation errors. The frontend should restore the sign-in state on `401` and refresh or explain conflicts on `409`.
-- Keep the current route in the URL, but restore it only after the user's session and page permission are confirmed.
+RLS is enabled on application tables and browser roles cannot access them directly. Admins manage the workspace; Managers are scoped to their department and managed projects, with creation, assignment, and approvals limited by configured permissions; Employees can update assigned tasks and request extensions; CEOs can approve configured requests and update personal settings. One Auth user belongs to one workspace in the current UI; workspace switching is not implemented.
 
-## Development modes
+Responses use private no-store caching. The app restores data on session start and checks the audit revision every 30 seconds while the page is visible. Errors use `{ error: { code, message, fields?, requestId } }`; request IDs are included in server logs for support.
 
-- `npm run dev` enables the local demo account flow for frontend development.
-- Production builds disable demo sign-in. Set `VITE_DEMO_MODE=true` only for an isolated demo deployment; never set it for a real workspace.
-- Before production, connect the API contract above, remove demo seed credentials from delivered assets, and verify session expiry, role denial, failed saves, and upload failures end to end.
+## Checks
+
+```sh
+npm run check
+```
+
+This runs backend linting and the Node test suite. Frontend lint/build checks are available with `npm run check` in `frontend/`. A real Supabase project is needed to verify migrations, email delivery, auth, and Storage end to end.

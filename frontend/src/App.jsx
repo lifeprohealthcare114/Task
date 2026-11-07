@@ -27,6 +27,7 @@ import ArchiveView from './components/views/ArchiveView';
 import ActivityView from './components/views/ActivityView';
 import PrefsView from './components/views/PrefsView';
 import ExecView from './components/views/ExecView';
+import WorkspaceOnboarding from './components/views/WorkspaceOnboarding';
 
 const pgName = (k) => (NAV.find((n) => n[0] === k) || [0, k])[1];
 
@@ -39,6 +40,10 @@ export default function App() {
     log,
     note,
     toast,
+    remoteMode,
+    remoteStatus,
+    remoteError,
+    retryBootstrap,
   } = useApp();
   const { openWiz } = useWorkspaceModals();
 
@@ -47,11 +52,11 @@ export default function App() {
   const setupPrompted = useRef(false);
 
   useEffect(() => {
-    if (me?.r === 'Admin' && !S?.cfg?.setup && !setupPrompted.current) {
+    if (!remoteMode && me?.r === 'Admin' && !S?.cfg?.setup && !setupPrompted.current) {
       setupPrompted.current = true;
       openWiz();
     }
-  }, [me, S?.cfg?.setup, openWiz]);
+  }, [me, S?.cfg?.setup, openWiz, remoteMode]);
 
   // Sync document title and theme CSS accent color
   useEffect(() => {
@@ -98,6 +103,22 @@ export default function App() {
   }, [route]);
 
   // If user is not logged in, render LoginView
+  if (remoteMode && remoteStatus === 'checking') {
+    return <div id="lg"><section className="cd lgc" role="status"><h2>Connecting to your workspace…</h2><p><small>Restoring your secure session and workspace data.</small></p></section></div>;
+  }
+
+  if (remoteMode && remoteStatus === 'error') {
+    return (
+      <div id="lg"><section className="cd lgc" role="alert">
+        <h2>Workspace connection failed</h2>
+        <p><small>{remoteError || 'The API could not be reached.'}</small></p>
+        <button type="button" className="bt" onClick={retryBootstrap}>Try again</button>
+      </section></div>
+    );
+  }
+
+  if (remoteMode && remoteStatus === 'needs-workspace') return <WorkspaceOnboarding />;
+
   if (!me) {
     return (
       <>

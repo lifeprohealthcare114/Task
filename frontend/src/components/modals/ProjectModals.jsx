@@ -5,7 +5,7 @@ import { ST, ops } from '../../utils/uiUtils';
 import { dt, TD, fd, eff, fin } from '../../utils/dateUtils';
 
 export function NewProjectModal({ onClose }) {
-  const { S, me, role, mutateS, log, note, toast } = useApp();
+  const { S, me, role, mutateS, log, note, toast, remoteMode, createRemoteProject } = useApp();
 
   const managerOptions = (
     role === 'Admin'
@@ -15,7 +15,7 @@ export function NewProjectModal({ onClose }) {
 
   const statusOptions = ops(ST.filter((x) => x !== 'Completed'));
 
-  const handleSubmit = (v) => {
+  const handleSubmit = async (v) => {
     if (v.due < v.start) {
       toast('The deadline must be after the start date');
       return;
@@ -35,10 +35,19 @@ export function NewProjectModal({ onClose }) {
       client: v.cn || '',
       ms: [],
     };
-    mutateS((curr) => ({
-      ...curr,
-      projects: [...curr.projects, newProj],
-    }));
+    if (remoteMode) {
+      try {
+        await createRemoteProject(newProj);
+      } catch (error) {
+        toast(`Could not create project: ${error.message}`);
+        return false;
+      }
+    } else {
+      mutateS((curr) => ({
+        ...curr,
+        projects: [...curr.projects, newProj],
+      }));
+    }
     log(`Created project ${v.n}`);
     note(`Project created: ${v.n}`);
     if (onClose) onClose();
@@ -62,7 +71,7 @@ export function NewProjectModal({ onClose }) {
 }
 
 export function EditProjectModal({ projectId, onClose }) {
-  const { S, role, un, mutateS, log, toast } = useApp();
+  const { S, role, un, mutateS, log, toast, remoteMode, updateRemoteProject } = useApp();
   const p = S.projects.find((x) => x.id === projectId);
   if (!p) return null;
 
@@ -71,7 +80,7 @@ export function EditProjectModal({ projectId, onClose }) {
     .filter((u) => (u.on && (u.r === 'Manager' || u.r === 'Admin')) || u.id === p.pm)
     .map((u) => [u.id, u.n]);
 
-  const handleSubmit = (v) => {
+  const handleSubmit = async (v) => {
     if (isAdmin && v.due < v.start) {
       toast('The deadline must be after the start date');
       return;
@@ -87,36 +96,38 @@ export function EditProjectModal({ projectId, onClose }) {
       }
     }
 
+    const beforeLogs = [];
     if (isAdmin) {
       if (+v.pm !== p.pm) {
-        log(`${p.n}: project manager`, null, un(p.pm), un(+v.pm));
+        beforeLogs.push([`${p.n}: project manager`, un(p.pm), un(+v.pm)]);
       }
       if (v.due !== p.due || v.start !== p.start) {
-        log(`${p.n}: dates`, null, `${fd(p.start)} to ${fd(p.due)}`, `${fd(v.start)} to ${fd(v.due)}`);
+        beforeLogs.push([`${p.n}: dates`, `${fd(p.start)} to ${fd(p.due)}`, `${fd(v.start)} to ${fd(v.due)}`]);
       }
     }
 
-    mutateS((curr) => {
-      const projects = curr.projects.map((item) => {
-        if (item.id === projectId) {
-          const updated = {
-            ...item,
-            n: v.n,
-            client: v.cn || '',
-            desc: v.ds || '',
-          };
-          if (isAdmin) {
-            updated.pm = +v.pm;
-            updated.start = v.start;
-            updated.due = v.due;
-          }
-          return updated;
-        }
-        return item;
-      });
-      return { ...curr, projects };
-    });
+    const updatedProject = {
+      ...p,
+      n: v.n,
+      client: v.cn || '',
+      desc: v.ds || '',
+      ...(isAdmin ? { pm: +v.pm, start: v.start, due: v.due } : {}),
+    };
+    if (remoteMode) {
+      try {
+        await updateRemoteProject(projectId, updatedProject);
+      } catch (error) {
+        toast(`Could not update project: ${error.message}`);
+        return false;
+      }
+    } else {
+      mutateS((curr) => ({
+        ...curr,
+        projects: curr.projects.map((item) => Number(item.id) === Number(projectId) ? updatedProject : item),
+      }));
+    }
 
+    beforeLogs.forEach(([message, before, after]) => log(message, null, before, after));
     log(`Edited project ${v.n}`);
     toast('Project updated');
     if (onClose) onClose();

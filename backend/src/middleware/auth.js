@@ -1,0 +1,82 @@
+import { ApiError, assertSupabaseConfigured } from '../lib/errors.js';
+import { createAdminClient, createAnonymousClient, createUserClient } from '../lib/supabase.js';
+import { decryptSession, encryptSession, readCookie, serializeCookie } from '../lib/session-cookie.js';
+
+export function setSessionCookie(res, config, session) {
+  const value = encryptSession({
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+    expires_at: session.expires_at || Math.floor(Date.now() / 1000) + (session.expires_in || 3600),
+  }, config.encryptionKey);
+  res.setHeader('Set-Cookie', serializeCookie(config.cookieName, value, {
+    sameSite: config.cookieSameSite,
+    secure: config.env === 'production' || config.cookieSameSite === 'none',
+    maxAge: config.sessionTtlSeconds,
+  }));
+}
+
+export function clearSessionCookie(res, config) {
+  res.setHeader('Set-Cookie', serializeCookie(config.cookieName, '', {
+    sameSite: config.cookieSameSite,
+    secure: config.env === 'production' || config.cookieSameSite === 'none',
+    maxAge: 0,
+  }));
+}
+
+export async function authenticateRequest(req, res, next, config) {
+  try {
+    assertSupabaseConfigured(config);
+    const token = readCookie(req.headers.cookie, config.cookieName);
+    if (!token) throw new ApiError(401, 'AUTH_REQUIRED', 'Sign in to continue.');
+    let session = decryptSession(token, config.encryptionKey);
+    const anonymous = createAnonymousClient(config);
+    if (session.expires_at < Math.floor(Date.now() / 1000) + 60) {
+      const { data, error } = await anonymous.auth.refreshSession({ refresh_token: session.refresh_token });
+      if (error || !data.session) throw new ApiError(401, 'SESSION_EXPIRED', 'Your session expired. Sign in again.');
+      session = data.session;
+      setSessionCookie(res, config, session);
+    }
+    const { data: userResult, error: userError } = await anonymous.auth.getUser(session.access_token);
+    if (userError || !userResult.user) throw new ApiError(401, 'SESSION_EXPIRED', 'Your session expired. Sign in again.');
+    req.user = userResult.user;
+    req.authSession = session;
+    req.supabase = createUserClient(config, session.access_token);
+    next();
+  } catch (error) {
+    if (error.status === 401) clearSessionCookie(res, config);
+    next(error);
+  }
+}
+
+export function requireAuth(config) {
+  return (req, res, next) => authenticateRequest(req, res, next, config);
+}
+
+export async function attachWorkspace(req, res, next, config) {
+  try {
+    const { data: member, error } = await createAdminClient(config)
+      .from('workspace_members')
+      .select('id, workspace_id, auth_user_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
+      .eq('auth_user_id', req.user.id)
+      .eq('is_active', true)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'Could not verify workspace membership.');
+    if (!member) throw new ApiError(403, 'WORKSPACE_ACCESS_REQUIRED', 'You do not have an active workspace membership.');
+    req.member = member;
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+export function requireActiveWorkspace(config) {
+  return (req, res, next) => attachWorkspace(req, res, next, config);
+}
+
+export function requireWorkspace(config) {
+  const auth = requireAuth(config);
+  return [auth, (req, res, next) => attachWorkspace(req, res, next, config)];
+}
+

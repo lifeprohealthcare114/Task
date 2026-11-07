@@ -5,7 +5,7 @@ import FormBuilder from '../ui/FormBuilder';
 import { genPassword } from '../../utils/authUtils';
 
 export default function UsersView() {
-  const { state, mutateS, log, note, toast, openConfirm, un } = useApp();
+  const { state, mutateS, log, note, toast, openConfirm, un, remoteMode, inviteRemoteMember, resetRemoteMemberPassword, updateRemoteMember, archiveRemoteMember } = useApp();
   const S = state.S;
   const me = state.me;
 
@@ -14,11 +14,13 @@ export default function UsersView() {
   const [newUserPassword, setNewUserPassword] = useState('');
 
   const openAddUser = () => {
-    try {
-      setNewUserPassword(genPassword());
-    } catch {
-      setNewUserPassword('');
-      toast('Secure password generation is unavailable here. Enter a strong temporary password.');
+    if (!remoteMode) {
+      try {
+        setNewUserPassword(genPassword());
+      } catch {
+        setNewUserPassword('');
+        toast('Secure password generation is unavailable here. Enter a strong temporary password.');
+      }
     }
     setShowAddModal(true);
   };
@@ -82,6 +84,21 @@ export default function UsersView() {
       }
     }
 
+    if (remoteMode) {
+      const apiFields = { r: 'role', d: 'department', g: 'designation', rt: 'reportsTo', on: 'active' };
+      const apiValue = k === 'on' ? Boolean(Number(newVal)) : newVal;
+      updateRemoteMember(id, { [apiFields[k]]: apiValue })
+        .then(() => {
+          const fieldLabel = { r: 'role', d: 'department', g: 'designation', on: 'active status', rt: 'reports-to' }[k] || k;
+          const beforeTxt = k === 'rt' ? (oldVal ? un(oldVal) : 'Nobody') : String(oldVal);
+          const afterTxt = k === 'rt' ? (Number(v) ? un(Number(v)) : 'Nobody') : String(v);
+          log(`Changed ${fieldLabel} of ${u.n}`, null, beforeTxt, afterTxt);
+          toast('User updated');
+        })
+        .catch((error) => toast(`Could not update user: ${error.message}`));
+      return;
+    }
+
     mutateS(curr => {
       const nextUsers = curr.users.map(user => {
         if (user.id !== id) return user;
@@ -124,6 +141,13 @@ export default function UsersView() {
     if (state.role !== 'Admin') return;
     const u = S.users.find(x => x.id === id);
     if (!u) return;
+
+    if (remoteMode) {
+      resetRemoteMemberPassword(id)
+        .then((result) => toast(result.message || `Password reset email sent to ${u.e}.`))
+        .catch((error) => toast(`Could not send reset email: ${error.message}`));
+      return;
+    }
 
     let pw;
     try {
@@ -180,6 +204,15 @@ export default function UsersView() {
     if (runningProjects) warningMsg += ` They manage ${runningProjects} running project(s).`;
 
     openConfirm(warningMsg, () => {
+      if (remoteMode) {
+        archiveRemoteMember(id)
+          .then(() => {
+            log(`Archived user ${u.n}`);
+            toast('User archived');
+          })
+          .catch((error) => toast(`Could not archive user: ${error.message}`));
+        return;
+      }
       mutateS(curr => {
         const nextDh = { ...curr.cfg.dh };
         Object.keys(nextDh).forEach(d => {
@@ -199,8 +232,32 @@ export default function UsersView() {
   };
 
   // Add User submit
-  const handleAddUserSubmit = (vals) => {
+  const handleAddUserSubmit = async (vals) => {
     const email = (vals.e || '').trim().toLowerCase();
+
+    if (remoteMode) {
+      if (S.users.some(u => u.e?.toLowerCase() === email)) {
+        toast('That email already has an account in this workspace');
+        return false;
+      }
+      try {
+        await inviteRemoteMember({
+          name: (vals.n || '').trim(),
+          email,
+          role: vals.r || 'Employee',
+          designation: vals.g || '',
+          department: vals.d || '',
+          reportsTo: Number(vals.rt) || 0,
+        });
+        log(`Invited user ${vals.n} (${vals.r || 'Employee'})`);
+        toast(`Invitation sent to ${email}`);
+        setShowAddModal(false);
+      } catch (error) {
+        toast(`Could not invite user: ${error.message}`);
+      }
+      return;
+    }
+
     const pw = vals.pw || '';
 
     if (pw.length < 6) {
@@ -242,7 +299,7 @@ export default function UsersView() {
   const addUserFields = [
     { label: 'Full name', name: 'n', type: 'text', required: true },
     { label: 'Work email (used to sign in)', name: 'e', type: 'email', required: true },
-    { label: 'Temporary password (demo only)', name: 'pw', type: 'text', defaultVal: newUserPassword, required: true },
+    ...(!remoteMode ? [{ label: 'Temporary password (demo only)', name: 'pw', type: 'text', defaultVal: newUserPassword, required: true }] : []),
     {
       label: 'Role',
       name: 'r',
@@ -276,7 +333,7 @@ export default function UsersView() {
     <>
       <div className="rw sp">
         <small>
-          {users.length} members · demo credentials stay in this browser. Production password setup and resets must go through the server.
+          {users.length} members {remoteMode ? '· invitations and password resets are sent securely by email' : '· demo credentials stay in this browser. Production password setup and resets must go through the server.'}
         </small>
         <button type="button" className="bt" onClick={openAddUser}>
           Add user
@@ -310,9 +367,9 @@ export default function UsersView() {
                     style={{ padding: '3px 10px' }}
                     onClick={() => setPw(u.id)}
                   >
-                    Reset password
+                    {remoteMode ? 'Send reset email' : 'Reset password'}
                   </button>
-                  {u.lock > Date.now() && (
+                  {!remoteMode && u.lock > Date.now() && (
                     <>
                       {' '}
                       <button
@@ -415,7 +472,7 @@ export default function UsersView() {
 
       {showAddModal && (
         <Modal title="Add user" onClose={() => setShowAddModal(false)}>
-          <small>Demo workspace only. The backend should send a one-time invite or password reset link.</small>
+          <small>{remoteMode ? 'We will email an invitation link. The user creates a password when they accept.' : 'Demo workspace only. Real accounts require a server invitation.'}</small>
           <FormBuilder
             fields={addUserFields}
             submitLabel="Create user"

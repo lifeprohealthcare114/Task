@@ -5,7 +5,7 @@ import { ops } from '../../utils/uiUtils';
 import { dt, TD, fd, eff, nw } from '../../utils/dateUtils';
 
 export function NewTaskModal({ projectId, onClose }) {
-  const { S, me, vp, vt, un, cap, ld, mutateS, log, note, toast } = useApp();
+  const { S, me, vp, vt, un, cap, ld, mutateS, log, note, toast, remoteMode, createRemoteTask } = useApp();
 
   const isEmp = !cap('assign');
   const openTasks = vt().filter((t) => t.s !== 'Done');
@@ -27,7 +27,7 @@ export function NewTaskModal({ projectId, onClose }) {
     ['monthly', 'Every month'],
   ];
 
-  const handleSubmit = (v) => {
+  const handleSubmit = async (v) => {
     if (v.due < v.start) {
       toast('The deadline must be after the start date');
       return;
@@ -85,35 +85,44 @@ export function NewTaskModal({ projectId, onClose }) {
       acc: a === me.id ? 'accepted' : 'pending',
     };
 
-    mutateS((curr) => {
-      let projects = curr.projects;
-      const targetProj = curr.projects.find((p) => p.id === pr);
-      if (targetProj) {
-        projects = curr.projects.map((p) => {
-          if (p.id === pr) {
-            const team = p.team.includes(a) ? p.team : [...p.team, a];
-            const s = p.s === 'Completed' ? 'On going' : p.s;
-            return { ...p, team, s };
-          }
-          return p;
-        });
+    if (remoteMode) {
+      try {
+        await createRemoteTask(newTask);
+      } catch (error) {
+        toast(`Could not create task: ${error.message}`);
+        return false;
       }
-
-      const notif = [...curr.notif];
-      if (a !== me.id) {
-        const targetUser = curr.users.find((u) => u.id === a);
-        if (targetUser && targetUser.n1 !== 0) {
-          notif.unshift({ m: `New task for you: ${v.t}`, r: 0, to: a });
+    } else {
+      mutateS((curr) => {
+        let projects = curr.projects;
+        const targetProj = curr.projects.find((p) => p.id === pr);
+        if (targetProj) {
+          projects = curr.projects.map((p) => {
+            if (p.id === pr) {
+              const team = p.team.includes(a) ? p.team : [...p.team, a];
+              const s = p.s === 'Completed' ? 'On going' : p.s;
+              return { ...p, team, s };
+            }
+            return p;
+          });
         }
-      }
 
-      return {
-        ...curr,
-        projects,
-        tasks: [...curr.tasks, newTask],
-        notif,
-      };
-    });
+        const notif = [...curr.notif];
+        if (a !== me.id) {
+          const targetUser = curr.users.find((u) => u.id === a);
+          if (targetUser && targetUser.n1 !== 0) {
+            notif.unshift({ m: `New task for you: ${v.t}`, r: 0, to: a });
+          }
+        }
+
+        return {
+          ...curr,
+          projects,
+          tasks: [...curr.tasks, newTask],
+          notif,
+        };
+      });
+    }
 
     log(`Created task ${v.t}`);
     note(`Task created: ${v.t}`);
@@ -153,7 +162,7 @@ export function NewTaskModal({ projectId, onClose }) {
 }
 
 export function EditTaskModal({ taskId, onClose }) {
-  const { S, role, canEditT, mutateS, log, toast } = useApp();
+  const { S, me, role, canEditT, mutateS, log, toast, remoteMode, updateRemoteTask } = useApp();
   const t = S.tasks.find((x) => x.id === taskId);
   if (!t || !canEditT(t)) return null;
 
@@ -183,7 +192,7 @@ export function EditTaskModal({ taskId, onClose }) {
     ['monthly', 'Every month'],
   ];
 
-  const handleSubmit = (v) => {
+  const handleSubmit = async (v) => {
     if (!(+v.est > 0)) {
       toast('The estimate must be more than 0 hours');
       return;
@@ -204,40 +213,31 @@ export function EditTaskModal({ taskId, onClose }) {
     if (v.pri !== t.pri) changes.push(`priority ${t.pri} to ${v.pri}`);
     if (isAdmin && (v.due !== t.due || v.start !== t.start)) changes.push('dates');
 
-    mutateS((curr) => {
-      const tasks = curr.tasks.map((task) => {
-        if (task.id === taskId) {
-          const updated = {
-            ...task,
-            t: v.t,
-            desc: v.ds || '',
-            est: +v.est,
-            pri: v.pri,
-            lb: (v.lb || '')
-              .split(',')
-              .map((x) => x.trim())
-              .filter(Boolean),
-            dep: +v.dep || 0,
-            rec: v.rec || '',
-            hs: [
-              {
-                t: nw(),
-                u: curr.me ? curr.me.n : 'Admin',
-                m: `Edited task details${changes.length ? ` (${changes.join(', ')})` : ''}`,
-              },
-              ...task.hs,
-            ],
-          };
-          if (isAdmin) {
-            updated.start = v.start;
-            updated.due = v.due;
-          }
-          return updated;
-        }
-        return task;
-      });
-      return { ...curr, tasks };
-    });
+    const updatedTask = {
+      ...t,
+      t: v.t,
+      desc: v.ds || '',
+      est: +v.est,
+      pri: v.pri,
+      lb: (v.lb || '').split(',').map((x) => x.trim()).filter(Boolean),
+      dep: +v.dep || 0,
+      rec: v.rec || '',
+      hs: [{ t: nw(), u: me?.n || 'Admin', m: `Edited task details${changes.length ? ` (${changes.join(', ')})` : ''}` }, ...(t.hs || [])],
+      ...(isAdmin ? { start: v.start, due: v.due } : {}),
+    };
+    if (remoteMode) {
+      try {
+        await updateRemoteTask(taskId, updatedTask);
+      } catch (error) {
+        toast(`Could not update task: ${error.message}`);
+        return false;
+      }
+    } else {
+      mutateS((curr) => ({
+        ...curr,
+        tasks: curr.tasks.map((task) => Number(task.id) === Number(taskId) ? updatedTask : task),
+      }));
+    }
 
     log(`Edited task ${t.t}`);
     toast('Task updated');

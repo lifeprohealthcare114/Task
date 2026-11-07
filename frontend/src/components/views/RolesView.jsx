@@ -5,7 +5,7 @@ import { NAV } from '../../utils/uiUtils';
 const pgName = (k) => (NAV.find(n => n[0] === k) || [0, k])[1];
 
 export default function RolesView() {
-  const { state, mutateS, log, un } = useApp();
+  const { state, mutateS, log, un, remoteMode, updateRemoteRole, toast } = useApp();
   const S = state.S;
   const role = state.role;
 
@@ -18,12 +18,25 @@ export default function RolesView() {
   ];
   const R = ['CEO', 'Manager', 'Employee'];
 
-  const setPerm = (r, kind, k, on) => {
+  const setPerm = async (r, kind, k, on) => {
     if (role !== 'Admin') return;
     const a = (S.perm[r] && S.perm[r][kind]) || [];
     const had = a.includes(k);
 
-    mutateS(curr => {
+    const nextPermission = { ...(S.perm[r] || { pg: [], cp: [] }) };
+    const nextArray = [...(nextPermission[kind] || [])];
+    if (on && !had) nextArray.push(k);
+    if (!on) nextPermission[kind] = nextArray.filter((item) => item !== k);
+    else nextPermission[kind] = nextArray;
+
+    if (remoteMode) {
+      try {
+        await updateRemoteRole(r, nextPermission);
+      } catch (error) {
+        toast(`Could not save role permissions: ${error.message}`);
+        return;
+      }
+    } else mutateS(curr => {
       const perm = { ...curr.perm };
       const rPerm = { ...(perm[r] || { pg: [], cp: [] }) };
       const arr = [...(rPerm[kind] || [])];

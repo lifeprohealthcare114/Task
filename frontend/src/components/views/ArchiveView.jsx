@@ -2,15 +2,25 @@ import React from 'react';
 import { useApp } from '../../hooks/useApp';
 
 export default function ArchiveView() {
-  const { state, mutateS, log, toast, openConfirm } = useApp();
+  const { state, mutateS, log, toast, openConfirm, remoteMode, restoreRemoteProject, restoreRemoteTask, updateRemoteMember } = useApp();
   const S = state.S;
   const role = state.role;
   const A = S.arc || { p: [], t: [] };
 
-  const restore = (k, id) => {
+  const restore = async (k, id) => {
     if (k === 'p') {
       const p = A.p.find(x => x.id === id);
       if (!p) return;
+      if (remoteMode) {
+        try {
+          await restoreRemoteProject(id);
+          log(`Restored project ${p.n}`);
+          toast('Restored');
+        } catch (error) {
+          toast(`Could not restore project: ${error.message}`);
+        }
+        return;
+      }
       mutateS(curr => {
         const nextArcP = curr.arc.p.filter(x => x.id !== id);
         const tasksToRestore = curr.arc.t.filter(t => t.pr === id);
@@ -36,6 +46,16 @@ export default function ArchiveView() {
         toast('Restore its project first');
         return;
       }
+      if (remoteMode) {
+        try {
+          await restoreRemoteTask(id);
+          log(`Restored task ${t.t}`);
+          toast('Restored');
+        } catch (error) {
+          toast(`Could not restore task: ${error.message}`);
+        }
+        return;
+      }
       mutateS(curr => ({
         ...curr,
         tasks: [...curr.tasks, t],
@@ -49,6 +69,16 @@ export default function ArchiveView() {
     } else {
       const u = S.users.find(x => x.id === id);
       if (!u) return;
+      if (remoteMode) {
+        try {
+          await updateRemoteMember(id, { active: true });
+          log(`Restored user ${u.n}`);
+          toast('Restored');
+        } catch (error) {
+          toast(`Could not restore user: ${error.message}`);
+        }
+        return;
+      }
       mutateS(curr => ({
         ...curr,
         users: curr.users.map(user =>

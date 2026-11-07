@@ -30,13 +30,51 @@ export default function TaskDetailModal({
     log,
     note,
     toast,
+    remoteMode,
+    uploadRemoteAttachment,
+    getRemoteAttachmentUrl,
+    archiveRemoteTask,
   } = useApp();
 
   const [commentInput, setCommentInput] = useState('');
   const [subtaskInput, setSubtaskInput] = useState('');
+  const [uploading, setUploading] = useState(false);
 
   const t = S.tasks.find((x) => x.id === taskId);
   if (!t) return <p>Task not found.</p>;
+
+  const handleAttachmentUpload = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!remoteMode) {
+      toast('Connect the workspace backend to upload files.');
+      return;
+    }
+    setUploading(true);
+    try {
+      await uploadRemoteAttachment(taskId, file);
+    } catch (error) {
+      toast(`Could not upload file: ${error.message}`);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleAttachmentDownload = async (attachment) => {
+    try {
+      const url = await getRemoteAttachmentUrl(taskId, attachment.id);
+      const link = document.createElement('a');
+      link.href = url;
+      link.rel = 'noopener noreferrer';
+      link.download = attachment.name || attachment.n || 'attachment';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (error) {
+      toast(`Could not open attachment: ${error.message}`);
+    }
+  };
 
   const isEditableByRole = role !== 'CEO' && (role !== 'Employee' || (t.a === me.id && t.acc !== 'declined'));
   const isMine = t.a === me.id;
@@ -458,7 +496,19 @@ export default function TaskDetailModal({
       `Archive task ${t.t}? ${
         role === 'Admin' ? 'You can restore it from the Archive page.' : 'Only an admin can restore it.'
       }`,
-      () => {
+      async () => {
+        if (remoteMode) {
+          try {
+            await archiveRemoteTask(taskId);
+          } catch (error) {
+            toast(`Could not archive task: ${error.message}`);
+            return;
+          }
+          log(`Archived task ${t.t}`);
+          toast('Task archived');
+          closeModal();
+          return;
+        }
         mutateS((curr) => {
           const archivedTask = curr.tasks.find((x) => x.id === taskId);
           const remainingTasks = curr.tasks.filter((x) => x.id !== taskId);
@@ -716,7 +766,19 @@ export default function TaskDetailModal({
       <h4>Attachments</h4>
       {t.att && t.att.length ? (
         t.att.map((a, i) => (
-          <p key={i} style={{ margin: '4px 0' }}>
+          <p
+            key={i}
+            style={{ margin: '4px 0' }}
+            role={a.id && remoteMode ? 'button' : undefined}
+            tabIndex={a.id && remoteMode ? 0 : undefined}
+            onClick={a.id && remoteMode ? () => handleAttachmentDownload(a) : undefined}
+            onKeyDown={a.id && remoteMode ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                handleAttachmentDownload(a);
+              }
+            } : undefined}
+          >
             📎 {a.n} <small>{a.k} · {a.u} · {a.w}</small>
           </p>
         ))
@@ -724,9 +786,20 @@ export default function TaskDetailModal({
         <small>No files attached.</small>
       )}
 
-      <p style={{ marginTop: '6px' }}>
-        <small>File uploads will be available when workspace storage is connected.</small>
-      </p>
+      {!remoteMode && (
+        <p style={{ marginTop: '6px' }}>
+          <small>File uploads are available when the workspace backend is connected.</small>
+        </p>
+      )}
+
+      {isEditableByRole && (
+        <p style={{ marginTop: '8px' }}>
+          <label htmlFor={`task-attachment-${taskId}`}>Add a file (PDF, image, text, DOCX, or XLSX; max 20 MB)</label>
+          <input id={`task-attachment-${taskId}`} type="file" accept="application/pdf,text/plain,image/png,image/jpeg,image/webp,.docx,.xlsx" disabled={uploading || !remoteMode} onChange={handleAttachmentUpload} />
+          {uploading && <small role="status">Uploading file…</small>}
+          {!remoteMode && <small>Connect the workspace backend to enable private file uploads.</small>}
+        </p>
+      )}
 
       {/* Followers */}
       <h4>Followers ({t.fo.length})</h4>
