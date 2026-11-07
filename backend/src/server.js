@@ -38,8 +38,8 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'If-Match', 'If-Record-Match', 'X-Request-Id'],
-  exposedHeaders: ['ETag', 'X-Request-Id'],
+  allowedHeaders: ['Content-Type', 'If-Match', 'If-Record-Match', 'X-Request-Id', 'Authorization', 'X-Session-Token'],
+  exposedHeaders: ['ETag', 'X-Request-Id', 'X-Session-Token'],
   maxAge: 600,
 }));
 app.use(express.json({ limit: '8mb', strict: true }));

@@ -2,6 +2,25 @@ const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || '';
 export const API_BASE_URL = rawBaseUrl.trim().replace(/\/$/, '');
 export const apiEnabled = Boolean(API_BASE_URL);
 
+const TOKEN_KEY = 'orvexa_auth_token';
+
+export const getStoredToken = () => {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+
+export const setStoredToken = (token) => {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Ignore storage errors in restrictive environments
+  }
+};
+
 export class ApiClientError extends Error {
   constructor(message, { status = 0, code = 'NETWORK_ERROR', requestId = '', fields } = {}) {
     super(message);
@@ -20,6 +39,7 @@ async function request(path, options = {}, { retryRead = false } = {}) {
   let lastError;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
+      const storedToken = getStoredToken();
       const response = await fetch(`${API_BASE_URL}${path}`, {
         ...options,
         cache: options.method && options.method !== 'GET' ? options.cache : 'no-store',
@@ -27,6 +47,7 @@ async function request(path, options = {}, { retryRead = false } = {}) {
         headers: {
           ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
           'X-Request-Id': globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+          ...(storedToken ? { Authorization: `Bearer ${storedToken}` } : {}),
           ...options.headers,
         },
       });
@@ -36,7 +57,17 @@ async function request(path, options = {}, { retryRead = false } = {}) {
       }
       if (response.status === 204) return null;
       const data = await response.json().catch(() => ({}));
+      if (data?.token) {
+        setStoredToken(data.token);
+      }
+      const sessionHeader = response.headers.get('X-Session-Token');
+      if (sessionHeader) {
+        setStoredToken(sessionHeader);
+      }
       if (!response.ok) {
+        if (response.status === 401) {
+          setStoredToken(null);
+        }
         const detail = data.error || {};
         throw new ApiClientError(detail.message || `Request failed (${response.status}).`, {
           status: response.status,
@@ -74,7 +105,13 @@ export const api = {
   register: (fullName, email, password) => request('/api/auth/register', json('POST', { fullName, email, password })),
   acceptInvite: (accessToken, refreshToken, password) => request('/api/auth/accept-invite', json('POST', { accessToken, refreshToken, password })),
   confirmEmail: (accessToken, refreshToken) => request('/api/auth/confirm-email', json('POST', { accessToken, refreshToken })),
-  logout: () => request('/api/auth/logout', json('POST', {})),
+  logout: async () => {
+    try {
+      return await request('/api/auth/logout', json('POST', {}));
+    } finally {
+      setStoredToken(null);
+    }
+  },
   resetPassword: (email) => request('/api/auth/password-reset', json('POST', { email })),
   changePassword: (password) => request('/api/auth/password', json('PUT', { password })),
   workspace: () => request('/api/workspace', {}, { retryRead: true }),

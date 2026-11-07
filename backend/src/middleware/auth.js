@@ -13,6 +13,8 @@ export function setSessionCookie(res, config, session) {
     secure: config.env === 'production' || config.cookieSameSite === 'none',
     maxAge: config.sessionTtlSeconds,
   }));
+  res.setHeader('X-Session-Token', value);
+  return value;
 }
 
 export function clearSessionCookie(res, config) {
@@ -21,12 +23,19 @@ export function clearSessionCookie(res, config) {
     secure: config.env === 'production' || config.cookieSameSite === 'none',
     maxAge: 0,
   }));
+  res.setHeader('X-Session-Token', '');
 }
 
 export async function authenticateRequest(req, res, next, config) {
   try {
     assertSupabaseConfigured(config);
-    const token = readCookie(req.headers.cookie, config.cookieName);
+    let token = readCookie(req.headers.cookie, config.cookieName);
+    if (!token && typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')) {
+      token = req.headers.authorization.slice(7).trim();
+    }
+    if (!token && typeof req.headers['x-session-token'] === 'string') {
+      token = req.headers['x-session-token'].trim();
+    }
     if (!token) throw new ApiError(401, 'AUTH_REQUIRED', 'Sign in to continue.');
     let session = decryptSession(token, config.encryptionKey);
     const anonymous = createAnonymousClient(config);

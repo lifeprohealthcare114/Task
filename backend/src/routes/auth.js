@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ApiError, assertSupabaseConfigured, throwSupabaseError } from '../lib/errors.js';
 import { createAdminClient, createAnonymousClient } from '../lib/supabase.js';
 import { clearSessionCookie, requireAuth, setSessionCookie } from '../middleware/auth.js';
-import { decryptSession, readCookie } from '../lib/session-cookie.js';
+import { decryptSession, encryptSession, readCookie } from '../lib/session-cookie.js';
 
 const credentialsSchema = z.object({
   email: z.string().trim().email().max(254),
@@ -14,7 +14,7 @@ const registrationSchema = credentialsSchema.extend({
   fullName: z.string().trim().min(2).max(120),
 });
 
-function sessionView(user, member) {
+function sessionView(user, member, token = null) {
   return {
     authenticated: true,
     user: member ? {
@@ -40,6 +40,7 @@ function sessionView(user, member) {
     },
     workspaceId: member?.workspace_id || null,
     needsWorkspace: !member,
+    ...(token ? { token } : {}),
   };
 }
 
@@ -63,8 +64,8 @@ export function authRouter(config) {
           message: 'Check your email to confirm the account, then sign in to set up your workspace.',
         });
       }
-      setSessionCookie(res, config, data.session);
-      return res.status(201).json({ ...sessionView(data.user, null), message: 'Account created.' });
+      const token = setSessionCookie(res, config, data.session);
+      return res.status(201).json({ ...sessionView(data.user, null, token), message: 'Account created.' });
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Enter a name, valid email, and password of at least 12 characters.', error.flatten().fieldErrors));
       return next(error);
@@ -89,7 +90,7 @@ export function authRouter(config) {
       }
       const { error: passwordError } = await client.auth.updateUser({ password: input.password });
       if (passwordError) throw new ApiError(422, 'PASSWORD_UPDATE_FAILED', 'The new password could not be saved. Check the password rules and try again.');
-      setSessionCookie(res, config, sessionData.session);
+      const token = setSessionCookie(res, config, sessionData.session);
       const { data: member, error: memberError } = await createAdminClient(config)
         .from('workspace_members')
         .select('id, workspace_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
@@ -102,7 +103,7 @@ export function authRouter(config) {
         clearSessionCookie(res, config);
         throw new ApiError(403, 'ACCOUNT_DEACTIVATED', 'This account is deactivated. Contact your workspace admin.');
       }
-      return res.json(sessionView(sessionData.user, member));
+      return res.json(sessionView(sessionData.user, member, token));
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Use a valid invitation link and choose a password with at least 12 characters.'));
       return next(error);
@@ -133,8 +134,8 @@ export function authRouter(config) {
         .maybeSingle();
       if (memberError) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'Could not verify workspace membership.');
       if (member && !member.is_active) throw new ApiError(403, 'ACCOUNT_DEACTIVATED', 'This account is deactivated. Contact your workspace admin.');
-      setSessionCookie(res, config, data.session);
-      return res.json(sessionView(data.user, member));
+      const token = setSessionCookie(res, config, data.session);
+      return res.json(sessionView(data.user, member, token));
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Use a valid account confirmation link.'));
       return next(error);
@@ -148,7 +149,7 @@ export function authRouter(config) {
       const client = createAnonymousClient(config);
       const { data, error } = await client.auth.signInWithPassword({ email: input.email.toLowerCase(), password: input.password });
       if (error || !data.session || !data.user) throw new ApiError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
-      setSessionCookie(res, config, data.session);
+      const token = setSessionCookie(res, config, data.session);
       const { data: member, error: memberError } = await createAdminClient(config)
         .from('workspace_members')
         .select('id, workspace_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
@@ -161,7 +162,7 @@ export function authRouter(config) {
         clearSessionCookie(res, config);
         throw new ApiError(403, 'ACCOUNT_DEACTIVATED', 'This account is deactivated. Contact your workspace admin.');
       }
-      return res.json(sessionView(data.user, member));
+      return res.json(sessionView(data.user, member, token));
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Enter a valid email and password.', error.flatten().fieldErrors));
       return next(error);
@@ -169,10 +170,13 @@ export function authRouter(config) {
   });
 
   router.post('/logout', async (req, res) => {
-    const cookie = readCookie(req.headers.cookie, config.cookieName);
-    if (cookie && config.authReady) {
+    let token = readCookie(req.headers.cookie, config.cookieName);
+    if (!token && typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')) {
+      token = req.headers.authorization.slice(7).trim();
+    }
+    if (token && config.authReady) {
       try {
-        const session = decryptSession(cookie, config.encryptionKey);
+        const session = decryptSession(token, config.encryptionKey);
         const client = createAnonymousClient(config);
         const { error: sessionError } = await client.auth.setSession({
           access_token: session.access_token,
@@ -203,7 +207,9 @@ export function authRouter(config) {
         clearSessionCookie(res, config);
         throw new ApiError(403, 'ACCOUNT_DEACTIVATED', 'This account is deactivated. Contact your workspace admin.');
       }
-      return res.json(sessionView(req.user, member));
+      const token = req.authSession ? encryptSession(req.authSession, config.encryptionKey) : null;
+      if (token) res.setHeader('X-Session-Token', token);
+      return res.json(sessionView(req.user, member, token));
     } catch (error) {
       return next(error);
     }

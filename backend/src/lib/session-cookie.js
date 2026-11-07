@@ -36,6 +36,7 @@ export function serializeCookie(name, value, options = {}) {
   if (options.sameSite) parts[3] = `SameSite=${options.sameSite[0].toUpperCase()}${options.sameSite.slice(1)}`;
   if (options.maxAge !== undefined) parts.push(`Max-Age=${Math.max(0, Math.floor(options.maxAge))}`);
   if (options.secure) parts.push('Secure');
+  if (options.sameSite && options.sameSite.toLowerCase() === 'none') parts.push('Partitioned');
   return parts.join('; ');
 }
 
