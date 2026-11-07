@@ -241,7 +241,7 @@ export default function TasksView() {
   };
 
   // Saved Filters
-  const savedFilters = S.sf.filter((x) => x.u === me.id && x.pg === 'tasks');
+  const savedFilters = (S.sf || []).filter((x) => x.u === me.id && x.pg === 'tasks');
 
   const handleSaveFilter = () => {
     openModal('Save this filter', ({ closeModal: cm }) => {
@@ -286,7 +286,7 @@ export default function TasksView() {
   };
 
   const handleUseFilter = (filterId) => {
-    const found = S.sf.find((y) => y.id === +filterId);
+    const found = (S.sf || []).find((y) => y.id === +filterId);
     if (!found) {
       dispatch({ type: 'RESET_FILTERS', payload: {} });
       dispatch({ type: 'SET_QUERY', payload: '' });

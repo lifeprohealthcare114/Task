@@ -14,6 +14,10 @@ export default function WorkspaceOnboarding() {
     try {
       await createRemoteWorkspace(name.trim());
     } catch (requestError) {
+      if (requestError.status === 401) {
+        logoutUser();
+        return;
+      }
       setError(requestError.message);
     } finally {
       setBusy(false);

@@ -11,10 +11,11 @@ export default function DeptView() {
   const { S, role, mydeps, un, ld, Fl, dispatch } = useApp();
   const { openProj } = useWorkspaceModals();
 
+  const departments = S.cfg?.dep || [];
   const allowedDepts =
     role === 'Admin' || role === 'CEO'
-      ? S.cfg.dep
-      : S.cfg.dep.filter((d) => mydeps().includes(d));
+      ? departments
+      : departments.filter((d) => mydeps().includes(d));
 
   const selectedDept = allowedDepts.includes(Fl.dd) ? Fl.dd : allowedDepts[0];
 
@@ -22,15 +23,15 @@ export default function DeptView() {
     return <EmptyState title="No department yet" message="Add departments in Settings." />;
   }
 
-  const deptUsers = S.users.filter((u) => u.d === selectedDept && !u.arch);
+  const deptUsers = (S.users || []).filter((u) => u.d === selectedDept && !u.arch);
   const deptUserIds = deptUsers.map((u) => u.id);
 
-  const deptTasks = S.tasks.filter((t) => deptUserIds.includes(t.a));
+  const deptTasks = (S.tasks || []).filter((t) => deptUserIds.includes(t.a));
   const openTasks = deptTasks.filter((t) => t.s !== 'Done');
   const overdueTasks = openTasks.filter(late);
 
-  const deptProjects = S.projects.filter(
-    (p) => deptUserIds.includes(p.pm) || p.team.some((i) => deptUserIds.includes(i))
+  const deptProjects = (S.projects || []).filter(
+    (p) => deptUserIds.includes(p.pm) || (p.team || []).some((i) => deptUserIds.includes(i))
   );
 
   const doneTasks = deptTasks.filter((t) => t.s === 'Done');

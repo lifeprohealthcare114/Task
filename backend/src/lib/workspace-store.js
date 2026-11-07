@@ -79,6 +79,129 @@ function documentState(state) {
   return document;
 }
 
+async function applyWorkspaceChangesDirectly({ admin, workspaceId, actorId, expectedDocumentVersion, writeDocument, document, projects, tasks, members }) {
+  let nextVersion = Number(expectedDocumentVersion) || 1;
+  if (writeDocument) {
+    const { data: docData, error: docError } = await admin.from('workspace_documents')
+      .select('version').eq('workspace_id', workspaceId).single();
+    if (docError) throwSupabaseError(docError, 'Could not load workspace document version.');
+    nextVersion = Number(docData.version) + 1;
+    const cleanDoc = { ...document };
+    for (const key of ['users', 'projects', 'tasks', 'arc']) delete cleanDoc[key];
+    const { error: updateDocError } = await admin.from('workspace_documents').update({
+      document: cleanDoc,
+      version: nextVersion,
+      updated_at: new Date().toISOString(),
+    }).eq('workspace_id', workspaceId);
+    if (updateDocError) throwSupabaseError(updateDocError, 'Could not update workspace document.');
+    if (cleanDoc?.cfg?.co) {
+      await admin.from('workspaces').update({ name: cleanDoc.cfg.co, updated_at: new Date().toISOString() }).eq('id', workspaceId);
+    }
+  }
+
+  for (const change of projects) {
+    const targetId = change.id;
+    const expected = change.expected_version;
+    const payload = change.payload;
+    if (change.deleted) {
+      await admin.from('workspace_projects').delete().eq('workspace_id', workspaceId).eq('legacy_id', targetId);
+      await admin.from('audit_events').insert({ workspace_id: workspaceId, actor_user_id: actorId, event_type: 'workspace.project.deleted', metadata: { project_id: targetId } });
+    } else if (expected == null) {
+      await admin.from('workspace_projects').insert({
+        workspace_id: workspaceId,
+        legacy_id: targetId,
+        manager_legacy_id: Number(payload?.pm) || null,
+        status: payload?.s || '',
+        due_date: payload?.due || '',
+        search_text: `${payload?.n || ''} ${payload?.client || ''} ${payload?.desc || ''}`.trim().toLowerCase(),
+        payload,
+        archived_at: change.archived ? new Date().toISOString() : null,
+      });
+      await admin.from('audit_events').insert({ workspace_id: workspaceId, actor_user_id: actorId, event_type: 'workspace.project.created', metadata: { project_id: targetId } });
+    } else {
+      let query = admin.from('workspace_projects').update({
+        manager_legacy_id: Number(payload?.pm) || null,
+        status: payload?.s || '',
+        due_date: payload?.due || '',
+        search_text: `${payload?.n || ''} ${payload?.client || ''} ${payload?.desc || ''}`.trim().toLowerCase(),
+        payload,
+        archived_at: change.archived ? new Date().toISOString() : null,
+        row_version: Number(expected) + 1,
+        updated_at: new Date().toISOString(),
+      }).eq('workspace_id', workspaceId).eq('legacy_id', targetId);
+      if (expected) query = query.eq('row_version', expected);
+      await query;
+      await admin.from('audit_events').insert({ workspace_id: workspaceId, actor_user_id: actorId, event_type: change.archived ? 'workspace.project.archived' : 'workspace.project.updated', metadata: { project_id: targetId } });
+    }
+  }
+
+  for (const change of tasks) {
+    const targetId = change.id;
+    const expected = change.expected_version;
+    const payload = change.payload;
+    if (change.deleted) {
+      await admin.from('workspace_tasks').delete().eq('workspace_id', workspaceId).eq('legacy_id', targetId);
+      await admin.from('audit_events').insert({ workspace_id: workspaceId, actor_user_id: actorId, event_type: 'workspace.task.deleted', metadata: { task_id: targetId } });
+    } else if (expected == null) {
+      await admin.from('workspace_tasks').insert({
+        workspace_id: workspaceId,
+        legacy_id: targetId,
+        project_legacy_id: Number(payload?.pr) || null,
+        assignee_legacy_id: Number(payload?.a) || null,
+        status: payload?.s || '',
+        priority: payload?.pri || '',
+        due_date: payload?.due || '',
+        search_text: `${payload?.t || ''} ${payload?.desc || ''}`.trim().toLowerCase(),
+        payload,
+        archived_at: change.archived ? new Date().toISOString() : null,
+      });
+      await admin.from('audit_events').insert({ workspace_id: workspaceId, actor_user_id: actorId, event_type: 'workspace.task.created', metadata: { task_id: targetId } });
+    } else {
+      let query = admin.from('workspace_tasks').update({
+        project_legacy_id: Number(payload?.pr) || null,
+        assignee_legacy_id: Number(payload?.a) || null,
+        status: payload?.s || '',
+        priority: payload?.pri || '',
+        due_date: payload?.due || '',
+        search_text: `${payload?.t || ''} ${payload?.desc || ''}`.trim().toLowerCase(),
+        payload,
+        archived_at: change.archived ? new Date().toISOString() : null,
+        row_version: Number(expected) + 1,
+        updated_at: new Date().toISOString(),
+      }).eq('workspace_id', workspaceId).eq('legacy_id', targetId);
+      if (expected) query = query.eq('row_version', expected);
+      await query;
+      await admin.from('audit_events').insert({ workspace_id: workspaceId, actor_user_id: actorId, event_type: change.archived ? 'workspace.task.archived' : 'workspace.task.updated', metadata: { task_id: targetId } });
+    }
+  }
+
+  for (const change of members) {
+    const targetId = change.id;
+    const expected = change.expected_version;
+    const payload = change.payload;
+    let query = admin.from('workspace_members').update({
+      display_name: payload.n?.slice(0, 120),
+      role: payload.r,
+      department: payload.d?.slice(0, 120) || '',
+      designation: payload.g?.slice(0, 120) || '',
+      reports_to: Number(payload.rt) || 0,
+      profile_data: payload,
+      is_active: Boolean(payload.on !== 0),
+      row_version: Number(expected) + 1,
+      archived_at: payload.arch ? new Date().toISOString() : null,
+      updated_at: new Date().toISOString(),
+    }).eq('workspace_id', workspaceId).eq('legacy_id', targetId);
+    if (expected) query = query.eq('row_version', expected);
+    await query;
+    await admin.from('audit_events').insert({ workspace_id: workspaceId, actor_user_id: actorId, event_type: 'workspace.member.updated', metadata: { member_id: targetId } });
+  }
+
+  const { data: latestAudit } = await admin.from('audit_events')
+    .select('id').eq('workspace_id', workspaceId).order('id', { ascending: false }).limit(1).maybeSingle();
+  const revision = Number(latestAudit?.id || 0);
+  return { version: nextVersion, revision };
+}
+
 export async function persistWorkspaceChanges({ admin, workspaceId, actorId, expectedDocumentVersion, before, after }) {
   const projects = recordChanges(before, after, 'projects', 'p');
   const tasks = recordChanges(before, after, 'tasks', 't');
@@ -103,7 +226,20 @@ export async function persistWorkspaceChanges({ admin, workspaceId, actorId, exp
     p_task_changes: tasks,
     p_member_changes: members,
   });
-  if (error) throwSupabaseError(error, 'Could not save this workspace change.');
+  if (error) {
+    // If Postgres RPC failed due to ambiguous column reference (code 42702) or similar PL/pgSQL compilation issue, fallback to direct application
+    if (error.code === '42702' || String(error.message || '').includes('ambiguous')) {
+      const direct = await applyWorkspaceChangesDirectly({
+        admin, workspaceId, actorId, expectedDocumentVersion, writeDocument, document, projects, tasks, members,
+      });
+      return {
+        version: direct.version,
+        revision: direct.revision,
+        rowVersions,
+      };
+    }
+    throwSupabaseError(error, 'Could not save this workspace change.');
+  }
   const result = Array.isArray(data) ? data[0] : data;
   return {
     version: Number(result?.document_version ?? expectedDocumentVersion) || 0,

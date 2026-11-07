@@ -440,10 +440,17 @@ export function AppProvider({ children, initialState: hydratedState }) {
   const createRemoteWorkspace = useCallback(async (name) => {
     const current = makeRemoteSnapshot(S);
     current.cfg = { ...current.cfg, co: name, demo: 0, setup: 1 };
-    const result = await api.createWorkspace(name, current);
-    hydrateRemote(result);
-    return result;
-  }, [S, makeRemoteSnapshot, hydrateRemote]);
+    try {
+      const result = await api.createWorkspace(name, current);
+      hydrateRemote(result);
+      return result;
+    } catch (error) {
+      if (error?.status === 409 || error?.code === 'WORKSPACE_ALREADY_EXISTS') {
+        return await loadRemoteWorkspace();
+      }
+      throw error;
+    }
+  }, [S, makeRemoteSnapshot, hydrateRemote, loadRemoteWorkspace]);
 
   const retryBootstrap = useCallback(async () => {
     dispatch({ type: 'SET_REMOTE_STATUS', payload: { status: 'checking' } });
@@ -905,7 +912,7 @@ export function AppProvider({ children, initialState: hydratedState }) {
 
   const nf = useCallback(() => {
     if (!me) return [];
-    return S.notif.filter((n) => !n.to || [].concat(n.to).includes(me.id));
+    return (S.notif || []).filter((n) => !n.to || [].concat(n.to).includes(me.id));
   }, [S.notif, me]);
 
   // Modal helpers

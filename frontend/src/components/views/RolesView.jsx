@@ -58,15 +58,15 @@ export default function RolesView() {
 
   const decAcc = (id, ok) => {
     if (role !== 'Admin') return;
-    const x = S.req.find(y => y.id === id);
+    const x = (S.req || []).find(y => y.id === id);
     if (!x) return;
-    const u = S.users.find(y => y.id === x.u);
+    const u = (S.users || []).find(y => y.id === x.u);
 
     mutateS(curr => {
-      const nextReq = curr.req.map(r =>
+      const nextReq = (curr.req || []).map(r =>
         r.id === id ? { ...r, st: ok ? 'approved' : 'declined' } : r
       );
-      const nextUsers = curr.users.map(user => {
+      const nextUsers = (curr.users || []).map(user => {
         if (user.id !== x.u) return user;
         return ok ? { ...user, ex: [...(user.ex || []), x.k] } : user;
       });
@@ -79,7 +79,7 @@ export default function RolesView() {
         ...curr,
         req: nextReq,
         users: nextUsers,
-        notif: [notifItem, ...curr.notif],
+        notif: [notifItem, ...(curr.notif || [])],
       };
     });
 

@@ -53,7 +53,7 @@ export default function OverviewView() {
   ].filter(([kind, item]) => canApr(kind, item));
 
   // Access requests for admin
-  const pendingAccessRequests = S.req.filter((x) => x.st === 'pending');
+  const pendingAccessRequests = (S.req || []).filter((x) => x.st === 'pending');
 
   const handleDecideExtension = (kind, id, approved) => {
     const list = kind === 'p' ? S.projects : S.tasks;
@@ -97,7 +97,7 @@ export default function OverviewView() {
 
   const handleDecideAccess = (reqId, approved) => {
     if (role !== 'Admin') return;
-    const request = S.req.find((y) => y.id === reqId);
+    const request = (S.req || []).find((y) => y.id === reqId);
     if (!request) return;
     const targetUser = S.users.find((y) => y.id === request.u);
     const pageName = (NAV.find((n) => n[0] === request.k) || [0, request.k])[1];
@@ -178,13 +178,13 @@ export default function OverviewView() {
   };
 
   // Team workload by department
-  const deptWorkloads = S.cfg.dep.map((d) => {
+  const deptWorkloads = (S.cfg?.dep || []).map((d) => {
     const count = T.filter(
       (t) => t.s !== 'Done' && (S.users.find((u) => u.id === t.a) || {}).d === d
     ).length;
     return [d, count];
   });
-  const maxDeptTasks = Math.max(1, ...deptWorkloads.map((x) => x[1]));
+  const maxDeptTasks = Math.max(1, ...(deptWorkloads.length ? deptWorkloads.map((x) => x[1]) : [1]));
 
   return (
     <div>

@@ -50,7 +50,7 @@ export default function ProjectsView() {
   };
 
   // Saved Filters
-  const savedFilters = S.sf.filter((x) => x.u === me.id && x.pg === 'projects');
+  const savedFilters = (S.sf || []).filter((x) => x.u === me?.id && x.pg === 'projects');
 
   const handleSaveFilter = () => {
     openModal('Save this filter', ({ closeModal: cm }) => {
@@ -80,7 +80,7 @@ export default function ProjectsView() {
                   f: { ...Fl, sfid: 0, pg: 0 },
                   q: Q,
                 };
-                mutateS((curr) => ({ ...curr, sf: [...curr.sf, newFilter] }));
+                mutateS((curr) => ({ ...curr, sf: [...(curr.sf || []), newFilter] }));
                 dispatch({ type: 'SET_FILTERS', payload: { sfid: newFilter.id } });
                 log(`Saved a filter: ${filterName.trim()}`);
                 cm();
@@ -95,7 +95,7 @@ export default function ProjectsView() {
   };
 
   const handleUseFilter = (filterId) => {
-    const found = S.sf.find((y) => y.id === +filterId);
+    const found = (S.sf || []).find((y) => y.id === +filterId);
     if (!found) {
       dispatch({ type: 'RESET_FILTERS', payload: {} });
       dispatch({ type: 'SET_QUERY', payload: '' });
@@ -108,7 +108,7 @@ export default function ProjectsView() {
   const handleDeleteFilter = () => {
     mutateS((curr) => ({
       ...curr,
-      sf: curr.sf.filter((x) => x.id !== Fl.sfid),
+      sf: (curr.sf || []).filter((x) => x.id !== Fl.sfid),
     }));
     dispatch({ type: 'SET_FILTERS', payload: { sfid: 0 } });
     toast('Filter deleted');

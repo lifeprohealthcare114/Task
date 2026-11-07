@@ -239,18 +239,19 @@ export function workspaceRouter(config) {
       assertSupabaseConfigured(config);
       const expectedVersion = parseExpectedVersion(req);
       const current = await readWorkspace(createAdminClient(config), req.member.workspace_id);
+      const beforeState = structuredClone(current.state);
       const submittedState = sanitizeWorkspace(req.body?.state);
-      const nextState = mergeScopedWorkspace(current.state, submittedState, req.member);
+      const nextState = mergeScopedWorkspace(beforeState, submittedState, req.member);
       validateWorkspaceReferences(nextState);
-      validateMemberChanges(current.state, nextState, req.member);
-      const authorized = authorizeWorkspaceUpdate(current.state, nextState, req.member);
+      validateMemberChanges(beforeState, nextState, req.member);
+      const authorized = authorizeWorkspaceUpdate(beforeState, nextState, req.member);
       const admin = createAdminClient(config);
       const result = await persistWorkspaceChanges({
         admin,
         workspaceId: req.member.workspace_id,
         actorId: req.user.id,
         expectedDocumentVersion: expectedVersion,
-        before: current.state,
+        before: beforeState,
         after: authorized,
       });
       const version = Number(result.version || current.version);

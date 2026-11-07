@@ -9,7 +9,7 @@ export default function RequestAccessModal({ onClose }) {
   const availablePages = NAV.filter((n) => n[3] !== 'A' && !pa(n[0]));
 
   const handleRequest = (pageKey, pageName) => {
-    if (S.req.some((x) => x.u === me.id && x.k === pageKey && x.st === 'pending')) {
+    if ((S.req || []).some((x) => x.u === me.id && x.k === pageKey && x.st === 'pending')) {
       toast('You already asked for this');
       return;
     }
@@ -21,15 +21,15 @@ export default function RequestAccessModal({ onClose }) {
       st: 'pending',
     };
     mutateS((curr) => {
-      const notif = [...curr.notif];
-      curr.users
+      const notif = [...(curr.notif || [])];
+      (curr.users || [])
         .filter((u) => u.r === 'Admin' && u.on)
         .forEach((u) => {
           notif.unshift({ m: `${me.n} asked for access to ${pageName}`, r: 0, to: u.id });
         });
       return {
         ...curr,
-        req: [...curr.req, reqObj],
+        req: [...(curr.req || []), reqObj],
         notif,
       };
     });
@@ -48,7 +48,7 @@ export default function RequestAccessModal({ onClose }) {
         <small>Choose a page you need. The admin will approve or decline.</small>
       </p>
       {availablePages.map(([k, label]) => {
-        const isPending = S.req.some((x) => x.u === me.id && x.k === k && x.st === 'pending');
+        const isPending = (S.req || []).some((x) => x.u === me.id && x.k === k && x.st === 'pending');
         return (
           <p key={k} className="rw sp">
             <span>{label}</span>

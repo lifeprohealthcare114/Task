@@ -58,11 +58,12 @@ function pageOptions(req) {
 }
 
 function withArchiveBuckets(state) {
-  if (Array.isArray(state.arc)) state.arc = { p: [], t: [] };
-  state.arc ||= { p: [], t: [] };
-  state.arc.p ||= [];
-  state.arc.t ||= [];
-  return state;
+  const clone = structuredClone(state);
+  if (Array.isArray(clone.arc)) clone.arc = { p: [], t: [] };
+  clone.arc ||= { p: [], t: [] };
+  clone.arc.p ||= [];
+  clone.arc.t ||= [];
+  return clone;
 }
 
 const effectiveDeadline = (item) => item.ext?.length ? item.ext.at(-1).d : item.due;
@@ -81,10 +82,12 @@ function requireRecordVersion(req, record) {
 
 async function persistState(req, current, candidate, routerConfig) {
   const expectedVersion = parseExpectedVersion(req);
-  const merged = mergeScopedWorkspace(current.state, sanitizeWorkspace(candidate), req.member);
+  const beforeState = structuredClone(current.state);
+  const candidateState = structuredClone(candidate);
+  const merged = mergeScopedWorkspace(beforeState, sanitizeWorkspace(candidateState), req.member);
   validateWorkspaceReferences(merged);
-  validateMemberChanges(current.state, merged, req.member);
-  const authorized = authorizeWorkspaceUpdate(current.state, merged, req.member);
+  validateMemberChanges(beforeState, merged, req.member);
+  const authorized = authorizeWorkspaceUpdate(beforeState, merged, req.member);
   const resolvedConfig = routerConfig || req.app?.locals?.config;
   const admin = createAdminClient(resolvedConfig);
   const saved = await persistWorkspaceChanges({
@@ -92,7 +95,7 @@ async function persistState(req, current, candidate, routerConfig) {
     workspaceId: req.member.workspace_id,
     actorId: req.user.id,
     expectedDocumentVersion: expectedVersion,
-    before: current.state,
+    before: beforeState,
     after: authorized,
   });
   const result = await readWorkspace(admin, req.member.workspace_id);
@@ -173,7 +176,8 @@ export function validateTaskRecord(task) {
 }
 
 function applyMemberPatch(state, id, patch, archive = false) {
-  const user = state.users.find((row) => Number(row.id) === id);
+  const next = structuredClone(state);
+  const user = next.users.find((row) => Number(row.id) === id);
   if (!user) throw new ApiError(404, 'NOT_FOUND', 'Workspace member not found.');
   const changes = {
     ...(patch.displayName !== undefined ? { n: patch.displayName } : {}),
@@ -184,16 +188,16 @@ function applyMemberPatch(state, id, patch, archive = false) {
     ...(patch.active !== undefined ? { on: patch.active ? 1 : 0, ...(patch.active ? { arch: 0 } : {}) } : {}),
     ...(archive ? { on: 0, arch: 1 } : {}),
   };
-  state.users = state.users.map((row) => Number(row.id) === id ? { ...row, ...changes } : row);
+  next.users = next.users.map((row) => Number(row.id) === id ? { ...row, ...changes } : row);
   if (patch.department !== undefined || patch.active === false || patch.role && !['Admin', 'Manager'].includes(patch.role) || archive) {
-    state.cfg.dh = { ...(state.cfg.dh || {}) };
-    for (const department of Object.keys(state.cfg.dh)) {
-      if (Number(state.cfg.dh[department]) !== id) continue;
+    next.cfg.dh = { ...(next.cfg?.dh || {}) };
+    for (const department of Object.keys(next.cfg.dh)) {
+      if (Number(next.cfg.dh[department]) !== id) continue;
       if (archive || patch.active === false || patch.role && !['Admin', 'Manager'].includes(patch.role)
-        || patch.department !== undefined && department !== patch.department) state.cfg.dh[department] = 0;
+        || patch.department !== undefined && department !== patch.department) next.cfg.dh[department] = 0;
     }
   }
-  return state;
+  return next;
 }
 
 export function resourceRouter(config) {
