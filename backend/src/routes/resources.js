@@ -209,11 +209,7 @@ export function resourceRouter(config) {
   const saveState = (req, current, candidate) => persistState(req, current, candidate, config);
   router.use('/projects', ...requireWorkspace(config));
   router.use('/tasks', ...requireWorkspace(config));
-  router.use('/users', ...requireWorkspace(config));
-  router.use('/employees', ...requireWorkspace(config), (req, res, next) => {
-    req.url = req.url === '/' ? '/users' : `/users${req.url}`;
-    next();
-  });
+  router.use(['/users', '/employees'], ...requireWorkspace(config));
   router.use('/activity', ...requireWorkspace(config));
   router.use('/reports', ...requireWorkspace(config));
   router.use('/settings', ...requireWorkspace(config));
@@ -591,7 +587,7 @@ export function resourceRouter(config) {
     }
   });
 
-  router.get('/users', async (req, res, next) => {
+  router.get(['/users', '/employees'], async (req, res, next) => {
     try {
       const current = await loadCurrent(req);
       current.state = scopeWorkspaceForMember(current.state, req.member);
@@ -606,7 +602,7 @@ export function resourceRouter(config) {
     } catch (error) { return next(error); }
   });
 
-  router.get('/users/me', async (req, res, next) => {
+  router.get(['/users/me', '/employees/me'], async (req, res, next) => {
     try {
       const current = await loadCurrent(req);
       const item = current.state.users.find((user) => Number(user.id) === Number(req.member.legacy_id));
@@ -616,7 +612,7 @@ export function resourceRouter(config) {
     } catch (error) { return next(error); }
   });
 
-  router.get('/users/:id', async (req, res, next) => {
+  router.get(['/users/:id', '/employees/:id'], async (req, res, next) => {
     try {
       const id = idSchema.parse(req.params.id);
       const current = await loadCurrent(req);
@@ -631,7 +627,7 @@ export function resourceRouter(config) {
     }
   });
 
-  router.patch('/users/me', async (req, res, next) => {
+  router.patch(['/users/me', '/employees/me'], async (req, res, next) => {
     try {
       const patch = selfPatchSchema.parse(req.body);
       const current = await loadCurrent(req);
@@ -656,7 +652,7 @@ export function resourceRouter(config) {
     }
   });
 
-  router.patch('/users/:id', async (req, res, next) => {
+  router.patch(['/users/:id', '/employees/:id'], async (req, res, next) => {
     try {
       const id = idSchema.parse(req.params.id);
       if (req.member.role !== 'Admin') throw new ApiError(403, 'FORBIDDEN', 'Only an admin can manage workspace members.');
@@ -673,7 +669,7 @@ export function resourceRouter(config) {
     }
   });
 
-  router.delete('/users/:id', async (req, res, next) => {
+  router.delete(['/users/:id', '/employees/:id'], async (req, res, next) => {
     try {
       const id = idSchema.parse(req.params.id);
       if (req.member.role !== 'Admin') throw new ApiError(403, 'FORBIDDEN', 'Only an admin can manage workspace members.');
@@ -689,7 +685,7 @@ export function resourceRouter(config) {
     }
   });
 
-  router.post('/users/invitations', async (req, res, next) => {
+  router.post(['/users/invitations', '/employees/invitations'], async (req, res, next) => {
     try {
       assertSupabaseConfigured(config);
       if (req.member.role !== 'Admin') throw new ApiError(403, 'FORBIDDEN', 'Only an admin can invite workspace members.');
@@ -734,7 +730,7 @@ export function resourceRouter(config) {
     }
   });
 
-  router.post('/users/:id/password-reset', async (req, res, next) => {
+  router.post(['/users/:id/password-reset', '/employees/:id/password-reset'], async (req, res, next) => {
     try {
       if (req.member.role !== 'Admin') throw new ApiError(403, 'FORBIDDEN', 'Only an admin can send a member password reset.');
       const id = idSchema.parse(req.params.id);

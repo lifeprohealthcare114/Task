@@ -18,7 +18,6 @@ import CalendarView from './components/views/CalendarView';
 import AnalyticsView from './components/views/AnalyticsView';
 import ResourcesView from './components/views/ResourcesView';
 import DeptView from './components/views/DeptView';
-import OrgView from './components/views/OrgView';
 import ReportsView from './components/views/ReportsView';
 import UsersView from './components/views/UsersView';
 import PeopleView from './components/views/PeopleView';
@@ -206,8 +205,6 @@ export default function App() {
           return <ResourcesView />;
         case 'dept':
           return <DeptView />;
-        case 'org':
-          return <OrgView />;
         case 'reports':
           return <ReportsView />;
         case 'users':

@@ -35,7 +35,7 @@ try {
   );
 
   const adminState = makeState();
-  const routes = ['overview', 'projects', 'tasks', 'calendar', 'analytics', 'resources', 'dept', 'org', 'reports', 'users', 'people', 'roles', 'archive', 'activity', 'prefs', 'exec'];
+  const routes = ['overview', 'projects', 'tasks', 'calendar', 'analytics', 'resources', 'dept', 'reports', 'users', 'people', 'roles', 'archive', 'activity', 'prefs', 'exec'];
   for (const route of routes) {
     const html = renderApp({ ...adminState, route });
     assert.ok(html.length > 0, `${route} should render markup`);
