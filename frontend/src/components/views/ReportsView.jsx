@@ -15,7 +15,14 @@ export default function ReportsView() {
   const u = us.find(x => x.id === Fl.ru) || us[0];
   const helpers = { un, pn, tn, cap, vr, eff, late };
   const r = rpt(u, S, Fl, helpers);
-  const s = r.sum;
+  const s = r?.sum || [];
+  const sumMap = Object.fromEntries(s);
+  const completedVal = sumMap['Tasks completed'] ?? (s[5] ? s[5][1] : 0);
+  const onTimeVal = sumMap['On-time rate'] ?? (s[8] ? s[8][1] : '0%');
+  const openVal = sumMap['Tasks still open'] ?? (s[9] ? s[9][1] : 0);
+  const overdueVal = sumMap['Open and overdue'] ?? (s[10] ? s[10][1] : 0);
+  const headers = Array.isArray(r?.rows) && r.rows.length > 0 ? r.rows[0] : [];
+  const dataRows = Array.isArray(r?.rows) && r.rows.length > 1 ? r.rows.slice(1) : [];
 
   const handleUserChange = (e) => {
     setFilter({ ru: Number(e.target.value) });
@@ -75,50 +82,63 @@ export default function ReportsView() {
       <div className="g4 mt">
         <div className="cd">
           <small>Tasks completed</small>
-          <h2>{s[5] ? s[5][1] : 0}</h2>
+          <h2>{completedVal}</h2>
         </div>
         <div className="cd">
           <small>On-time rate</small>
-          <h2>{s[8] ? s[8][1] : '0%'}</h2>
+          <h2>{onTimeVal}</h2>
         </div>
         <div className="cd">
           <small>Still open</small>
-          <h2>{s[9] ? s[9][1] : 0}</h2>
+          <h2>{openVal}</h2>
         </div>
         <div className="cd">
           <small>Open and overdue</small>
-          <h2>{s[10] ? s[10][1] : 0}</h2>
+          <h2>{overdueVal}</h2>
         </div>
       </div>
 
       <div className="g2 mt">
         <div className="cd">
           <b>Summary</b>
-          <table>
+          <table style={{ marginTop: '8px' }}>
             <tbody>
               {s.map((x, i) => (
                 <tr key={i}>
                   <td>{x[0]}</td>
-                  <td>{x[1]}</td>
+                  <td><b>{x[1]}</b></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-
         <div className="cd">
-          <b>Work done</b>
+          <b>Report Scope</b>
+          <p style={{ marginTop: '8px' }}><small>Selected Member: <b>{u.n}</b> ({u.r})</small></p>
+          <p><small>Department: {u.d || 'General'}</small></p>
+          <p><small>Period: {PER[Fl.rr || 'q']?.[0] || 'Quarter to date'}</small></p>
+          <p style={{ marginTop: '12px' }}>
+            <small>
+              Reports reflect recorded facts: completed dates, deadlines, extensions, subtasks, and comments.
+            </small>
+          </p>
+        </div>
+      </div>
+
+      <div className="cd mt">
+        <b>Work done</b>
+        <div style={{ overflowX: 'auto', marginTop: '8px' }}>
           <table>
             <thead>
               <tr>
-                {r.rows[0].map((h, i) => (
+                {headers.map((h, i) => (
                   <th key={i}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {r.rows.length > 1 ? (
-                r.rows.slice(1).map((x, i) => (
+              {dataRows.length > 0 ? (
+                dataRows.map((x, i) => (
                   <tr key={i}>
                     {x.map((c, j) => (
                       <td key={j}>{c}</td>
@@ -127,18 +147,15 @@ export default function ReportsView() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={9}>No tasks in this period</td>
+                  <td colSpan={headers.length || 9} style={{ textAlign: 'center', padding: '16px' }}>
+                    No tasks in this period
+                  </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
-
-      <small>
-        Reports show recorded facts only: completed dates, deadlines, extensions,
-        subtasks and comments.
-      </small>
     </>
   );
 }

@@ -42,7 +42,7 @@ try {
     assert.ok(!html.includes('This section could not load'), `${route} should not hit the error fallback`);
   }
 
-  const denied = renderApp({ ...makeState('Manager', 'users') });
+  const denied = renderApp({ ...makeState('Manager', 'roles') });
   assert.match(denied, /admin only/i, 'restricted admin route should show an access message');
   const loginMarkup = renderApp({ ...adminState, me: null, route: 'login' });
   assert.match(loginMarkup, /Sign in to Orvexa/, 'signed-out users should see the sign-in screen');

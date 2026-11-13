@@ -194,11 +194,12 @@ export function workspaceRouter(config) {
       if (readMemberError || !member) throwSupabaseError(readMemberError || new Error('Workspace member is unavailable.'), 'Workspace created, but its first member could not be loaded.');
       const result = await readWorkspace(admin, workspaceId);
       setVersion(res, result.version);
+      let token = null;
       if (req.authSession) {
-        const token = encryptSession(req.authSession, config.encryptionKey);
+        token = encryptSession(req.authSession, config.encryptionKey);
         res.setHeader('X-Session-Token', token);
       }
-      return res.status(201).json({ ...result, member: userView(member) });
+      return res.status(201).json({ ...result, member: userView(member), ...(token ? { token } : {}) });
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Enter a valid workspace name.', error.flatten().fieldErrors));
       return next(error);

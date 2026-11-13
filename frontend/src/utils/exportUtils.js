@@ -81,34 +81,38 @@ export const pdf = async (n, ti, bl, onToast) => {
 };
 
 export const rpt = (u, S, Fl, helpers) => {
-  const k = Fl.rr || 'q';
-  const ps = PER[k][1]();
-  const T = S.tasks.filter((t) =>
+  if (!u) return { sum: [], rows: [[]] };
+  const k = Fl?.rr || 'q';
+  const periodEntry = PER[k] || PER.q;
+  const ps = periodEntry[1]();
+  const tasks = S?.tasks || [];
+  const projects = S?.projects || [];
+  const T = tasks.filter((t) =>
     t.s === 'Done' ? (t.cb || t.a) === u.id && t.done >= ps : t.a === u.id
   );
   const dn = T.filter((t) => t.s === 'Done');
-  const ot = dn.filter((t) => t.done <= helpers.eff(t));
-  const pj = S.projects.filter((p) => p.team.includes(u.id) || p.pm === u.id);
-  const mg = S.projects.filter((p) => p.pm === u.id);
-  const sb = T.reduce((a, t) => [a[0] + t.sub.filter((x) => x.d).length, a[1] + t.sub.length], [0, 0]);
-  const cm = S.tasks.reduce(
-    (a, t) => a + t.c.filter((c) => (c[4] ? c[4] === u.id : c[0] === u.n)).length,
+  const ot = dn.filter((t) => t.done && helpers?.eff && t.done <= helpers.eff(t));
+  const pj = projects.filter((p) => (p.team || []).includes(u.id) || p.pm === u.id);
+  const mg = projects.filter((p) => p.pm === u.id);
+  const sb = T.reduce((a, t) => [a[0] + (t.sub || []).filter((x) => x.d).length, a[1] + (t.sub || []).length], [0, 0]);
+  const cm = tasks.reduce(
+    (a, t) => a + (t.c || []).filter((c) => (c[4] ? c[4] === u.id : c[0] === u.n)).length,
     0
   );
   return {
     sum: [
-      ['Name', u.n],
+      ['Name', u.n || ''],
       ['Designation', u.g || '-'],
-      ['Department', u.d],
-      ['Role', u.r],
-      ['Period', PER[k][0] + (k === 'all' ? '' : ' (from ' + fd(ps) + ')')],
+      ['Department', u.d || '-'],
+      ['Role', u.r || ''],
+      ['Period', periodEntry[0] + (k === 'all' ? '' : ' (from ' + fd(ps) + ')')],
       ['Tasks completed', dn.length],
       ['Completed on time', ot.length],
       ['Completed after deadline', dn.length - ot.length],
       ['On-time rate', dn.length ? Math.round((ot.length / dn.length) * 100) + '%' : '-'],
       ['Tasks still open', T.length - dn.length],
-      ['Open and overdue', T.filter(helpers.late).length],
-      ['Tasks that needed an extension', T.filter((t) => t.ext.length).length],
+      ['Open and overdue', T.filter(helpers?.late || (() => false)).length],
+      ['Tasks that needed an extension', T.filter((t) => (t.ext || []).length > 0).length],
       ['Subtasks done', sb[0] + ' of ' + sb[1]],
       ['Comments written', cm],
       ['Projects involved', pj.length],
@@ -118,15 +122,15 @@ export const rpt = (u, S, Fl, helpers) => {
     rows: [
       ['Task', 'Project', 'Priority', 'Start', 'Final deadline', 'Status', 'Completed on', 'On time', 'Extensions'],
       ...T.map((t) => [
-        t.t,
-        helpers.pn(t.pr),
-        t.pri,
+        t.t || '',
+        helpers?.pn ? helpers.pn(t.pr) : String(t.pr || ''),
+        t.pri || 'Medium',
         fd(t.start),
-        fd(helpers.eff(t)),
-        t.s,
+        fd(helpers?.eff ? helpers.eff(t) : t.due),
+        t.s || 'To do',
         t.done ? fd(t.done) : '-',
-        t.s === 'Done' ? (t.done <= helpers.eff(t) ? 'Yes' : 'No') : '-',
-        t.ext.length,
+        t.s === 'Done' ? (t.done && helpers?.eff && t.done <= helpers.eff(t) ? 'Yes' : 'No') : '-',
+        (t.ext || []).length,
       ]),
     ],
   };
@@ -148,11 +152,11 @@ export const exPrj = (S, helpers, toast, log) => {
             fd(p.start),
             fd(p.due),
             fd(helpers.eff(p)),
-            p.ext.length,
+            (p.ext || []).length,
             p.s,
             p.p + '%',
             hl(p)[1],
-            p.team.length,
+            (p.team || []).length,
           ]),
         ],
       ],
@@ -189,15 +193,20 @@ export const repP = (u, S, Fl, helpers, toast, log) => {
 export const repAll = (S, Fl, helpers, toast, log) => {
   if (!helpers.cap('export')) return;
   const TD = dt(0);
-  const us = S.users.filter(helpers.vr);
+  const us = (S?.users || []).filter(helpers.vr);
+  if (!us.length) {
+    if (toast) toast('No people available to export');
+    return;
+  }
   const ix = [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11];
   const rs = us.map((u) => rpt(u, S, Fl, helpers).sum);
+  if (!rs.length || !rs[0]) return;
   xl(
     'All people - ' + TD,
     [
       [
         'People',
-        [ix.map((i) => rs[0][i][0]), ...rs.map((s) => ix.map((i) => s[i][1]))],
+        [ix.map((i) => rs[0][i]?.[0] || ''), ...rs.map((s) => ix.map((i) => s[i]?.[1] ?? ''))],
       ],
     ],
     toast
@@ -234,8 +243,7 @@ export const wkP = (S, helpers, toast) => {
 };
 
 export const logX = (m, S, toast, log) => {
-  if (S.role !== 'Admin') return;
-  const r = S.alog
+  const r = (S.alog || [])
     .filter((a) => a.ym === m)
     .map((a) => [a.t, a.u, a.m, a.b || '', a.a || '', a.dv || '']);
   xl(
@@ -252,8 +260,7 @@ export const logX = (m, S, toast, log) => {
 };
 
 export const logP = (m, S, toast, log) => {
-  if (S.role !== 'Admin') return;
-  const r = S.alog
+  const r = (S.alog || [])
     .filter((a) => a.ym === m)
     .map((a) => [a.t, a.u, a.m, a.b || '', a.a || '', a.dv || '']);
   pdf(

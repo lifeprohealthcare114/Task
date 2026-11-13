@@ -27,6 +27,18 @@ export function NewTaskModal({ projectId, onClose }) {
     ['monthly', 'Every month'],
   ];
 
+  if (!projectOptions.length && !projectId) {
+    return (
+      <div style={{ padding: '8px 0' }}>
+        <p>No projects exist in this workspace yet. Tasks must belong to a project.</p>
+        <p><small>Please create a project first from the Projects page before creating tasks.</small></p>
+        <button type="button" className="bt s" onClick={onClose} style={{ marginTop: '12px' }}>
+          Close
+        </button>
+      </div>
+    );
+  }
+
   const handleSubmit = async (v) => {
     if (v.due < v.start) {
       toast('The deadline must be after the start date');

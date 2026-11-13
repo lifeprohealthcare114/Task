@@ -76,7 +76,7 @@ export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal })
   const searchResults = useMemo(() => {
     const q = searchVal.trim().toLowerCase();
     if (!q) return [];
-    const personTarget = role === 'Admin' ? 'users' : 'people';
+    const personTarget = 'users';
 
     const pResults = vp()
       .filter((p) => p.n.toLowerCase().includes(q))
@@ -104,7 +104,7 @@ export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal })
       }));
 
     return [...pResults, ...tResults, ...uResults].slice(0, 12);
-  }, [searchVal, role, vp, vt, vu, S.users]);
+  }, [searchVal, vp, vt, vu, S.users]);
 
   useEffect(() => {
     setHighlightIndex(-1);

@@ -20,7 +20,6 @@ import ResourcesView from './components/views/ResourcesView';
 import DeptView from './components/views/DeptView';
 import ReportsView from './components/views/ReportsView';
 import UsersView from './components/views/UsersView';
-import PeopleView from './components/views/PeopleView';
 import RolesView from './components/views/RolesView';
 import ArchiveView from './components/views/ArchiveView';
 import ActivityView from './components/views/ActivityView';
@@ -208,9 +207,8 @@ export default function App() {
         case 'reports':
           return <ReportsView />;
         case 'users':
-          return <UsersView />;
         case 'people':
-          return <PeopleView />;
+          return <UsersView />;
         case 'roles':
           return <RolesView />;
         case 'archive':

@@ -13,11 +13,11 @@ export default function TasksView() {
     me,
     role,
     vt,
+    vp,
     un,
     pn,
     tn,
     can,
-    cap,
     blk,
     Fl,
     Q,
@@ -42,17 +42,21 @@ export default function TasksView() {
   const activeTab = isEmp ? 'my' : isCeo ? 'team' : Fl.tt || 'my';
   const isListView = Fl.vw === 'l';
 
-  const allVisibleTasks = vt().filter(
-    (t) => !Q || t.t.toLowerCase().includes(Q.toLowerCase())
-  );
-  const myTasks = allVisibleTasks.filter((t) => t.a === me.id);
+  const allVisibleTasks = vt().filter((t) => {
+    if (Q && !t.t.toLowerCase().includes(Q.toLowerCase())) return false;
+    if (Fl.ts && t.s !== Fl.ts) return false;
+    if (Fl.tp && Number(t.pr) !== Number(Fl.tp)) return false;
+    if (Fl.tpr && t.pri !== Fl.tpr) return false;
+    return true;
+  });
+  const myTasks = allVisibleTasks.filter((t) => me && t.a === me.id);
   const teamTasks = allVisibleTasks.filter(
-    (t) => t.a !== me.id && (!Fl.ta || t.a === +Fl.ta)
+    (t) => (!me || t.a !== me.id) && (!Fl.ta || Number(t.a) === Number(Fl.ta))
   );
   const currentTasks = activeTab === 'my' ? myTasks : teamTasks;
 
   const userHeadDepts = Object.keys(S.cfg.dh || {}).filter(
-    (d) => S.cfg.dh[d] === me.id
+    (d) => S.cfg.dh[d] === me?.id
   );
 
   const handleTabChange = (tab) => {
@@ -355,6 +359,26 @@ export default function TasksView() {
             onChange={(e) => handleQueryChange(e.target.value)}
           />
 
+          <select
+            value={Fl.tp || ''}
+            onChange={(e) => dispatch({ type: 'SET_FILTERS', payload: { tp: e.target.value, pg: 0 } })}
+          >
+            <option value="">All projects</option>
+            {vp().map((p) => (
+              <option key={p.id} value={p.id}>{p.n}</option>
+            ))}
+          </select>
+
+          <select
+            value={Fl.tpr || ''}
+            onChange={(e) => dispatch({ type: 'SET_FILTERS', payload: { tpr: e.target.value, pg: 0 } })}
+          >
+            <option value="">All priorities</option>
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Low">Low</option>
+          </select>
+
           {(Boolean(Q) || Boolean(Fl.ts) || Boolean(Fl.tp) || Boolean(Fl.ta) || Boolean(Fl.tpr) || Boolean(Fl.sfid)) && (
             <button
               type="button"
@@ -423,44 +447,6 @@ export default function TasksView() {
       ) : isListView ? (
         /* List View */
         <>
-          {BK.length > 0 && !isCeo && (
-            <div className="cd mt rw wr">
-              <b>{BK.length} selected</b>
-
-              <select value="" onChange={(e) => handleBulkStatus(e.target.value)}>
-                <option value="">Set status to...</option>
-                {TS.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-
-              {cap('assign') && (
-                <select value="" onChange={(e) => handleBulkAssign(e.target.value)}>
-                  <option value="">Assign to...</option>
-                  {S.users
-                    .filter((u) => u.on && u.r !== 'CEO')
-                    .map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.n}
-                      </option>
-                    ))}
-                </select>
-              )}
-
-              {can() && (
-                <button type="button" className="bt d" onClick={handleBulkArchive}>
-                  Archive
-                </button>
-              )}
-
-              <button type="button" className="bt s" onClick={clearBulk}>
-                Clear
-              </button>
-            </div>
-          )}
-
           <div className="cd mt">
             <table>
               <thead>

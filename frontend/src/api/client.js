@@ -47,7 +47,7 @@ async function request(path, options = {}, { retryRead = false } = {}) {
         headers: {
           ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
           'X-Request-Id': globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-          ...(storedToken ? { Authorization: `Bearer ${storedToken}` } : {}),
+          ...(storedToken ? { Authorization: `Bearer ${storedToken}`, 'X-Session-Token': storedToken } : {}),
           ...options.headers,
         },
       });

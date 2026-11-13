@@ -808,9 +808,13 @@ export function AppProvider({ children, initialState: hydratedState }) {
   const pa = useCallback(
     (k) => {
       if (role === 'Admin') return true;
+      const targetKey = k === 'people' ? 'users' : k;
+      if (targetKey === 'users') {
+        return ['Admin', 'Manager', 'CEO'].includes(role);
+      }
       const permPgs = (S.perm[role] || { pg: [] }).pg || [];
       const userEx = (me && me.ex) || [];
-      return (permPgs.includes(k) || userEx.includes(k)) && k !== 'users';
+      return permPgs.includes(targetKey) || userEx.includes(targetKey);
     },
     [role, S.perm, me]
   );

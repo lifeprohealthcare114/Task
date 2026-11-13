@@ -12,6 +12,9 @@ export default function UsersView() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [tempPasswordModal, setTempPasswordModal] = useState(null); // { user, pw }
   const [newUserPassword, setNewUserPassword] = useState('');
+  const [deptFilter, setDeptFilter] = useState('');
+
+  const isAdmin = state.role === 'Admin';
 
   const openAddUser = () => {
     if (!remoteMode) {
@@ -26,6 +29,7 @@ export default function UsersView() {
   };
 
   const users = (S.users || []).filter(u => !u.arch);
+  const filteredUsers = users.filter((u) => !deptFilter || u.d === deptFilter);
 
   // Update a user property
   const uu = (id, k, v, confirmed = false) => {
@@ -331,113 +335,143 @@ export default function UsersView() {
 
   return (
     <>
-      <div className="rw sp">
-        <small>
-          {users.length} members {remoteMode ? '· invitations and password resets are sent securely by email' : '· demo credentials stay in this browser. Production password setup and resets must go through the server.'}
-        </small>
-        <button type="button" className="bt" onClick={openAddUser}>
-          Add user
-        </button>
+      <div className="rw sp wr" style={{ gap: '10px' }}>
+        <span className="rw wr">
+          <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
+            <option value="">All departments</option>
+            {(S.cfg.dep || []).map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+          <small>
+            {filteredUsers.length} members shown {isAdmin && (remoteMode ? '· invitations and password resets are sent by email' : '· demo credentials stay in browser')}
+          </small>
+        </span>
+        {isAdmin && (
+          <button type="button" className="bt" onClick={openAddUser}>
+            Add user
+          </button>
+        )}
       </div>
 
-      <div className="cd mt">
+      <div className="cd mt" style={{ overflowX: 'auto' }}>
         <table>
           <thead>
             <tr>
               <th>Name</th>
-              <th>Email (login)</th>
-              <th>Account</th>
+              <th>Email</th>
+              {isAdmin && <th>Account</th>}
               <th>Role</th>
               <th>Designation</th>
               <th>Department</th>
               <th>Reports to</th>
               <th>Projects</th>
-              <th>Active</th>
-              <th></th>
+              <th>Status</th>
+              {isAdmin && <th></th>}
             </tr>
           </thead>
           <tbody>
-            {users.map(u => (
+            {filteredUsers.map(u => (
               <tr key={u.id}>
-                <td>{u.n}</td>
+                <td><b>{u.n}</b></td>
                 <td>{u.e}</td>
+                {isAdmin && (
+                  <td>
+                    <button
+                      className="bt s"
+                      style={{ padding: '3px 10px' }}
+                      onClick={() => setPw(u.id)}
+                    >
+                      {remoteMode ? 'Send reset email' : 'Reset password'}
+                    </button>
+                    {!remoteMode && u.lock > Date.now() && (
+                      <>
+                        {' '}
+                        <button
+                          className="bt d"
+                          style={{ padding: '3px 10px' }}
+                          onClick={() => unlock(u.id)}
+                        >
+                          Unlock
+                        </button>
+                      </>
+                    )}
+                    {u.must ? (
+                      <>
+                        {' '}
+                        <span className="p o">Temp</span>
+                      </>
+                    ) : null}
+                  </td>
+                )}
                 <td>
-                  <button
-                    className="bt s"
-                    style={{ padding: '3px 10px' }}
-                    onClick={() => setPw(u.id)}
-                  >
-                    {remoteMode ? 'Send reset email' : 'Reset password'}
-                  </button>
-                  {!remoteMode && u.lock > Date.now() && (
-                    <>
-                      {' '}
-                      <button
-                        className="bt d"
-                        style={{ padding: '3px 10px' }}
-                        onClick={() => unlock(u.id)}
-                      >
-                        Unlock
-                      </button>
-                    </>
-                  )}
-                  {u.must ? (
-                    <>
-                      {' '}
-                      <span className="p o">Temp</span>
-                    </>
-                  ) : null}
-                </td>
-                <td>
-                  <select
-                    value={u.r}
-                    onChange={e => uu(u.id, 'r', e.target.value)}
-                  >
-                    {['Admin', 'Manager', 'Employee', 'CEO'].map(r => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td>
-                  <select
-                    value={u.g}
-                    onChange={e => uu(u.id, 'g', e.target.value)}
-                  >
-                    {(S.cfg.des || []).map(g => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td>
-                  <select
-                    value={u.d}
-                    onChange={e => uu(u.id, 'd', e.target.value)}
-                  >
-                    {(S.cfg.dep || []).map(d => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td>
-                  <select
-                    value={u.rt || ''}
-                    onChange={e => uu(u.id, 'rt', e.target.value)}
-                  >
-                    <option value="">Nobody</option>
-                    {users
-                      .filter(x => x.id !== u.id)
-                      .map(x => (
-                        <option key={x.id} value={x.id}>
-                          {x.n}
+                  {isAdmin ? (
+                    <select
+                      value={u.r}
+                      onChange={e => uu(u.id, 'r', e.target.value)}
+                    >
+                      {['Admin', 'Manager', 'Employee', 'CEO'].map(r => (
+                        <option key={r} value={r}>
+                          {r}
                         </option>
                       ))}
-                  </select>
+                    </select>
+                  ) : (
+                    <span className="p b">{u.r}</span>
+                  )}
+                </td>
+                <td>
+                  {isAdmin ? (
+                    <select
+                      value={u.g}
+                      onChange={e => uu(u.id, 'g', e.target.value)}
+                    >
+                      {(S.cfg.des || []).map(g => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    u.g || '—'
+                  )}
+                </td>
+                <td>
+                  {isAdmin ? (
+                    <select
+                      value={u.d}
+                      onChange={e => uu(u.id, 'd', e.target.value)}
+                    >
+                      {(S.cfg.dep || []).map(d => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    u.d || '—'
+                  )}
+                </td>
+                <td>
+                  {isAdmin ? (
+                    <select
+                      value={u.rt || ''}
+                      onChange={e => uu(u.id, 'rt', e.target.value)}
+                    >
+                      <option value="">Nobody</option>
+                      {users
+                        .filter(x => x.id !== u.id)
+                        .map(x => (
+                          <option key={x.id} value={x.id}>
+                            {x.n}
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    un(u.rt) || 'Nobody'
+                  )}
                 </td>
                 <td>
                   {
@@ -447,23 +481,30 @@ export default function UsersView() {
                   }
                 </td>
                 <td>
-                  <input
-                    type="checkbox"
-                    checked={!!u.on}
-                    onChange={e => uu(u.id, 'on', e.target.checked ? 1 : 0)}
-                  />
+                  {isAdmin ? (
+                    <input
+                      type="checkbox"
+                      aria-label={`Toggle active for ${u.n}`}
+                      checked={!!u.on}
+                      onChange={e => uu(u.id, 'on', e.target.checked ? 1 : 0)}
+                    />
+                  ) : (
+                    u.on ? <span className="p g">Active</span> : <span className="p r">Inactive</span>
+                  )}
                 </td>
-                <td>
-                  {u.id !== me.id ? (
-                    <button
-                      className="bt s"
-                      style={{ padding: '3px 10px' }}
-                      onClick={() => archU(u.id)}
-                    >
-                      Archive
-                    </button>
-                  ) : null}
-                </td>
+                {isAdmin && (
+                  <td>
+                    {u.id !== me.id ? (
+                      <button
+                        className="bt s"
+                        style={{ padding: '3px 10px' }}
+                        onClick={() => archU(u.id)}
+                      >
+                        Archive
+                      </button>
+                    ) : null}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
