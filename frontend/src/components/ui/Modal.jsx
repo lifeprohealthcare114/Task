@@ -18,7 +18,7 @@ export default function Modal(props) {
   const activeModal = hasProps
     ? { title: props.title, content: props.children, width: props.width, onClose: props.onClose }
     : context.modal;
-  const handleClose = hasProps ? props.onClose : context.closeModal;
+  const handleClose = hasProps ? props.onClose : (all = false) => context.closeModal(all);
   const isOpen = Boolean(activeModal);
   closeRef.current = handleClose;
 
@@ -93,11 +93,11 @@ export default function Modal(props) {
         {activeModal.isConfirm ? (
           <ConfirmDialog
             message={activeModal.message}
-            onConfirm={() => {
-              activeModal.onConfirm?.();
-              handleClose?.();
+            onConfirm={async () => {
+              handleClose?.(true);
+              await activeModal.onConfirm?.();
             }}
-            onCancel={handleClose}
+            onCancel={() => handleClose?.(false)}
           />
         ) : typeof activeModal.content === 'function' ? (
           <ErrorBoundary title="This window could not load" message="Close it and retry. The rest of the workspace is still available.">

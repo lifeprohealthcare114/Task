@@ -6,6 +6,7 @@ import { authorizeWorkspaceUpdate, managerCanSeeProject, mergeScopedWorkspace, s
 import { allocateWorkspaceId, persistWorkspaceChanges } from '../lib/workspace-store.js';
 import { requireWorkspace } from '../middleware/auth.js';
 import { parseExpectedVersion, readWorkspace, setVersion, userView, validateMemberChanges } from './workspace.js';
+import { inviteMemberToWorkspace } from '../lib/member-invite.js';
 
 const recordSchema = z.record(z.string(), z.unknown());
 const idSchema = z.coerce.number().int().positive();
@@ -692,38 +693,23 @@ export function resourceRouter(config) {
       const input = inviteSchema.parse(req.body);
       const admin = createAdminClient(config);
       const current = await readWorkspace(admin, req.member.workspace_id);
-      if (current.state.users.some((user) => user.e.toLowerCase() === input.email.toLowerCase())) {
-        throw new ApiError(409, 'EMAIL_ALREADY_IN_WORKSPACE', 'That email already belongs to a workspace member.');
-      }
-      if (input.reportsTo && !current.state.users.some((user) => Number(user.id) === input.reportsTo && Number(user.on) !== 0 && !user.arch)) {
-        throw new ApiError(422, 'INVALID_REPORTING_LINE', 'Choose an active member for Reports to.');
-      }
-      const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(input.email.toLowerCase(), {
-        data: { full_name: input.displayName, invited_to_workspace: req.member.workspace_id },
-        redirectTo: config.origins[0],
+      const { result, addedLegacyId, inviteLink, emailSent } = await inviteMemberToWorkspace({
+        admin,
+        config,
+        workspaceId: req.member.workspace_id,
+        actorId: req.user.id,
+        input,
+        current,
       });
-      if (inviteError || !invited.user) throwSupabaseError(inviteError || new Error('Invite user was not created.'), 'Could not send the member invitation.');
-      const { data: added, error: addError } = await admin.rpc('add_workspace_member', {
-        p_workspace_id: req.member.workspace_id,
-        p_actor_id: req.user.id,
-        p_auth_user_id: invited.user.id,
-        p_name: input.displayName,
-        p_email: input.email.toLowerCase(),
-        p_role: input.role,
-        p_department: input.department,
-        p_designation: input.designation,
-        p_reports_to: input.reportsTo,
-      });
-      if (addError) {
-        const { error: cleanupError } = await admin.auth.admin.deleteUser(invited.user.id);
-        if (cleanupError) req.log?.error({ err: cleanupError }, 'Could not remove invited user after member creation failed');
-        throwSupabaseError(addError, 'The member could not be added. Please try again.');
-      }
-      const result = await readWorkspace(admin, req.member.workspace_id);
       result.state = scopeWorkspaceForMember(result.state, req.member);
-      result.version = Number(added?.[0]?.version ?? result.version);
       setVersion(res, result.version);
-      return res.status(201).json({ ...result, member: userView(req.member), item: result.state.users.find((user) => Number(user.id) === Number(added?.[0]?.legacy_id)) });
+      return res.status(201).json({
+        ...result,
+        member: userView(req.member),
+        item: result.state.users.find((user) => Number(user.id) === Number(addedLegacyId)),
+        inviteLink: inviteLink || null,
+        emailSent: Boolean(emailSent),
+      });
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Check the member name, email, role, and reporting line.', error.flatten().fieldErrors));
       return next(error);

@@ -190,7 +190,8 @@ export function appReducer(state, action) {
     }
 
     case 'CLOSE_MODAL': {
-      const restoreParent = Boolean(state.modal?.isConfirm && state.modalStack.length);
+      const forceAll = Boolean(action.payload?.all || action.payload === true);
+      const restoreParent = !forceAll && Boolean(state.modal?.isConfirm && state.modalStack.length);
       return {
         ...state,
         modal: restoreParent ? state.modalStack[state.modalStack.length - 1] : null,
@@ -220,10 +221,15 @@ export function appReducer(state, action) {
         projects: (nextS.projects || []).map((project) => {
           const t = (nextS.tasks || []).filter((x) => x.pr === project.id);
           if (t.length) {
-            const w = t.reduce((a, x) => a + (x.est || 8), 0);
-            return { ...project, p: Math.round(t.reduce((a, x) => a + x.p * (x.est || 8), 0) / w) };
+            const w = t.reduce((a, x) => a + (Number(x.est) || 8), 0);
+            return {
+              ...project,
+              p: w > 0
+                ? Math.round(t.reduce((a, x) => a + ((Number(x.p) || 0) * (Number(x.est) || 8)), 0) / w)
+                : (Number(project.p) || 0),
+            };
           }
-          return project;
+          return { ...project, p: Number.isFinite(Number(project.p)) ? Number(project.p) : 0 };
         }),
       };
       // Keep state.me up-to-date with newS.users
@@ -341,6 +347,22 @@ export function AppProvider({ children, initialState: hydratedState }) {
       const { pw: _pw, password: _password, password_hash: _passwordHash, fails: _fails, lock: _lock, ...safeUser } = user;
       return safeUser;
     }),
+    tasks: (workspace.tasks || []).map((task) => ({
+      ...task,
+      sub: Array.isArray(task.sub) ? task.sub : [],
+      c: Array.isArray(task.c) ? task.c : [],
+      ext: Array.isArray(task.ext) ? task.ext : [],
+      att: Array.isArray(task.att) ? task.att : [],
+      hs: Array.isArray(task.hs) ? task.hs : [],
+      p: Number.isFinite(Number(task.p)) ? Number(task.p) : 0,
+    })),
+    projects: (workspace.projects || []).map((project) => ({
+      ...project,
+      team: Array.isArray(project.team) ? project.team : [],
+      ms: Array.isArray(project.ms) ? project.ms : [],
+      ext: Array.isArray(project.ext) ? project.ext : [],
+      p: Number.isFinite(Number(project.p)) ? Number(project.p) : 0,
+    })),
   }), []);
 
   const hydrateRemote = useCallback((result, preserveView = false) => {
@@ -481,7 +503,7 @@ export function AppProvider({ children, initialState: hydratedState }) {
   const inviteRemoteMember = useCallback(async (member) => {
     const result = await api.inviteMember(member);
     hydrateRemote(result, true);
-    return result.item;
+    return result;
   }, [hydrateRemote]);
 
   const runRemoteResourceMutation = useCallback((request, preserveView = true) => {
@@ -927,8 +949,8 @@ export function AppProvider({ children, initialState: hydratedState }) {
     });
   }, []);
 
-  const closeModal = useCallback(() => {
-    dispatch({ type: 'CLOSE_MODAL' });
+  const closeModal = useCallback((all = false) => {
+    dispatch({ type: 'CLOSE_MODAL', payload: typeof all === 'boolean' ? { all } : all });
   }, []);
 
   const openConfirm = useCallback((message, onConfirm) => {

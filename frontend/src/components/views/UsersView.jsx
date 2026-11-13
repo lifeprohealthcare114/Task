@@ -5,7 +5,7 @@ import FormBuilder from '../ui/FormBuilder';
 import { genPassword } from '../../utils/authUtils';
 
 export default function UsersView() {
-  const { state, mutateS, log, note, toast, openConfirm, un, remoteMode, inviteRemoteMember, resetRemoteMemberPassword, updateRemoteMember, archiveRemoteMember } = useApp();
+  const { state, mutateS, log, note, toast, openConfirm, openModal, un, remoteMode, inviteRemoteMember, resetRemoteMemberPassword, updateRemoteMember, archiveRemoteMember } = useApp();
   const S = state.S;
   const me = state.me;
 
@@ -245,7 +245,7 @@ export default function UsersView() {
         return false;
       }
       try {
-        await inviteRemoteMember({
+        const result = await inviteRemoteMember({
           name: (vals.n || '').trim(),
           email,
           role: vals.r || 'Employee',
@@ -254,8 +254,25 @@ export default function UsersView() {
           reportsTo: Number(vals.rt) || 0,
         });
         log(`Invited user ${vals.n} (${vals.r || 'Employee'})`);
-        toast(`Invitation sent to ${email}`);
         setShowAddModal(false);
+        if (result?.inviteLink && !result?.emailSent) {
+          toast('Member added! Email service is rate-limited, so share their invite link below.');
+          openModal('Member Invitation Link', (
+            <div>
+              <p><b>{vals.n}</b> was added as {vals.r || 'Employee'}.</p>
+              <p><small>Because Supabase email sending is rate-limited on the free tier, copy and share this link directly with them to sign in:</small></p>
+              <div className="rw" style={{ marginTop: '12px' }}>
+                <input readOnly value={result.inviteLink} style={{ flex: 1, padding: '8px', fontSize: '13px' }} onFocus={(e) => e.target.select()} />
+                <button type="button" className="bt" onClick={() => {
+                  navigator.clipboard.writeText(result.inviteLink);
+                  toast('Invite link copied to clipboard!');
+                }}>Copy link</button>
+              </div>
+            </div>
+          ));
+        } else {
+          toast(`Invitation sent to ${email}`);
+        }
       } catch (error) {
         toast(`Could not invite user: ${error.message}`);
       }

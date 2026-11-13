@@ -26,6 +26,22 @@ export function sanitizeWorkspace(input) {
     for (const key of ['pw', 'password', 'password_hash', 'fails', 'lock', 'reset_token', 'temporary_password']) delete clean[key];
     return clean;
   });
+  state.tasks = (state.tasks || []).map((task) => ({
+    ...task,
+    sub: Array.isArray(task.sub) ? task.sub : [],
+    c: Array.isArray(task.c) ? task.c : [],
+    ext: Array.isArray(task.ext) ? task.ext : [],
+    att: Array.isArray(task.att) ? task.att : [],
+    hs: Array.isArray(task.hs) ? task.hs : [],
+    p: Number.isFinite(Number(task.p)) ? Number(task.p) : 0,
+  }));
+  state.projects = (state.projects || []).map((project) => ({
+    ...project,
+    team: Array.isArray(project.team) ? project.team : [],
+    ms: Array.isArray(project.ms) ? project.ms : [],
+    ext: Array.isArray(project.ext) ? project.ext : [],
+    p: Number.isFinite(Number(project.p)) ? Number(project.p) : 0,
+  }));
   return state;
 }
 

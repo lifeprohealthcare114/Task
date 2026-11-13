@@ -705,9 +705,9 @@ export default function TasksView() {
                         )}
                       </small>
 
-                      {(t.sub.length > 0 || t.rec) && (
+                      {((t.sub && t.sub.length > 0) || t.rec) && (
                         <small>
-                          {t.sub.length > 0 &&
+                          {t.sub && t.sub.length > 0 &&
                             `☑ ${t.sub.filter((x) => x.d).length}/${t.sub.length} `}
                           {t.rec && `↻ ${t.rec}`}
                         </small>

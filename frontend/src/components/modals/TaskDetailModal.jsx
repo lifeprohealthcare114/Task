@@ -102,7 +102,7 @@ export default function TaskDetailModal({
 
   // Recalculate progress from subtasks
   const rcalc = (task) => {
-    if (task.sub.length) {
+    if (task.sub && task.sub.length) {
       task.p = Math.round((task.sub.filter((x) => x.d).length / task.sub.length) * 100);
     }
   };
@@ -417,7 +417,7 @@ export default function TaskDetailModal({
           return {
             ...task,
             acc: ok ? 'accepted' : 'declined',
-            hs: [{ t: acceptedAt, u: me.n, m: ok ? 'Accepted the task' : 'Declined the task' }, ...task.hs],
+            hs: [{ t: acceptedAt, u: me.n, m: ok ? 'Accepted the task' : 'Declined the task' }, ...(task.hs || [])],
           };
         }
         return task;
@@ -772,9 +772,9 @@ export default function TaskDetailModal({
 
       {/* Subtasks */}
       <h4>
-        Subtasks {t.sub.length ? `(${t.sub.filter((x) => x.d).length}/${t.sub.length})` : ''}
+        Subtasks {t.sub && t.sub.length ? `(${t.sub.filter((x) => x.d).length}/${t.sub.length})` : ''}
       </h4>
-      {t.sub.length ? (
+      {t.sub && t.sub.length ? (
         t.sub.map((x, i) => (
           <label key={i} className="rl" style={{ margin: '2px 0' }}>
             <input

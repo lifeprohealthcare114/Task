@@ -73,10 +73,10 @@ export default function ProjectDetailModal({
   // Toggle milestone
   const handleToggleMilestone = async (idx, checked) => {
     if (!isEditable) return;
-    const ms = [...p.ms];
+    const ms = [...(p.ms || [])];
     ms[idx] = { ...ms[idx], done: checked ? 1 : 0 };
     if (!await saveProjectRecord({ ...p, ms })) return;
-    log(`${p.n}: milestone ${checked ? 'done' : 'reopened'} - ${p.ms[idx].t}`);
+    log(`${p.n}: milestone ${checked ? 'done' : 'reopened'} - ${ms[idx]?.t}`);
   };
 
   // Add milestone
@@ -89,7 +89,7 @@ export default function ProjectDetailModal({
         ]}
         submitText="Add milestone"
         onSubmit={async (v) => {
-          if (!await saveProjectRecord({ ...p, ms: [...p.ms, { t: v.t, d: v.d, done: 0 }] })) return false;
+          if (!await saveProjectRecord({ ...p, ms: [...(p.ms || []), { t: v.t, d: v.d, done: 0 }] })) return false;
           log(`Added milestone ${v.t} to ${p.n}`);
           closeModal();
         }}
@@ -99,16 +99,16 @@ export default function ProjectDetailModal({
 
   // Edit milestone
   const handleEditMilestone = (idx) => {
-    const m = p.ms[idx];
+    const m = (p.ms || [])[idx] || {};
     openModal('Edit milestone', (
       <FormBuilder
         fields={[
-          ['Milestone', 't', 'text', m.t],
-          ['Date', 'd', 'date', m.d],
+          ['Milestone', 't', 'text', m.t || ''],
+          ['Date', 'd', 'date', m.d || ''],
         ]}
         submitText="Save"
         onSubmit={async (v) => {
-          const ms = [...p.ms];
+          const ms = [...(p.ms || [])];
           ms[idx] = { ...ms[idx], t: v.t, d: v.d };
           if (!await saveProjectRecord({ ...p, ms })) return false;
           log(`${p.n}: edited milestone ${m.t}`);
@@ -120,9 +120,9 @@ export default function ProjectDetailModal({
 
   // Delete milestone
   const handleDeleteMilestone = (idx) => {
-    const m = p.ms[idx];
-    openConfirm(`Remove milestone ${m.t}?`, async () => {
-      const ms = p.ms.filter((_, i) => i !== idx);
+    const m = (p.ms || [])[idx] || {};
+    openConfirm(`Remove milestone ${m.t || ''}?`, async () => {
+      const ms = (p.ms || []).filter((_, i) => i !== idx);
       if (!await saveProjectRecord({ ...p, ms })) return;
       log(`${p.n}: removed milestone ${m.t}`);
     });
@@ -197,7 +197,7 @@ export default function ProjectDetailModal({
           }
           log(`Archived project ${p.n}`);
           toast('Project archived');
-          closeModal();
+          closeModal(true);
           return;
         }
         mutateS((curr) => {
@@ -218,7 +218,7 @@ export default function ProjectDetailModal({
         });
         log(`Archived project ${p.n}`);
         toast('Project archived');
-        closeModal();
+        closeModal(true);
       }
     );
   };
@@ -299,7 +299,7 @@ export default function ProjectDetailModal({
 
           {hasTasks ? (
             <p>
-              <small>Progress {p.p}% is worked out from the tasks.</small>
+              <small>Progress {Number.isFinite(p.p) ? p.p : 0}% is worked out from the tasks.</small>
             </p>
           ) : (
             <>
