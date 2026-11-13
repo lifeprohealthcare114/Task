@@ -1,7 +1,7 @@
 import React, { createContext, useReducer, useEffect, useCallback, useMemo } from 'react';
 import { emptyWorkspace, seed } from '../data/seed';
 import { dt, fd, dif, nw, eff, fin, late } from '../utils/dateUtils';
-import { dv } from '../utils/uiUtils';
+import { dv, DEFAULT_ROLE_PERMISSIONS } from '../utils/uiUtils';
 import { checkReminders } from '../utils/authUtils';
 import { api, apiEnabled } from '../api/client';
 
@@ -823,7 +823,11 @@ export function AppProvider({ children, initialState: hydratedState }) {
   const see = useCallback(() => role !== 'Employee', [role]);
 
   const cap = useCallback(
-    (k) => role === 'Admin' || ((S.perm[role] || { cp: [] }).cp || []).includes(k),
+    (k) => {
+      if (role === 'Admin') return true;
+      const rolePerm = S.perm?.[role] || DEFAULT_ROLE_PERMISSIONS[role] || { cp: [] };
+      return (rolePerm.cp || []).includes(k);
+    },
     [role, S.perm]
   );
 
@@ -834,7 +838,8 @@ export function AppProvider({ children, initialState: hydratedState }) {
       if (targetKey === 'users') {
         return ['Admin', 'Manager', 'CEO'].includes(role);
       }
-      const permPgs = (S.perm[role] || { pg: [] }).pg || [];
+      const rolePerm = S.perm?.[role] || DEFAULT_ROLE_PERMISSIONS[role] || { pg: [] };
+      const permPgs = rolePerm.pg || [];
       const userEx = (me && me.ex) || [];
       return permPgs.includes(targetKey) || userEx.includes(targetKey);
     },

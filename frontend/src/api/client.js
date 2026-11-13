@@ -105,6 +105,7 @@ export const api = {
   register: (fullName, email, password) => request('/api/auth/register', json('POST', { fullName, email, password })),
   acceptInvite: (accessToken, refreshToken, password) => request('/api/auth/accept-invite', json('POST', { accessToken, refreshToken, password })),
   confirmEmail: (accessToken, refreshToken) => request('/api/auth/confirm-email', json('POST', { accessToken, refreshToken })),
+  getInviteInfo: (token) => request(`/api/auth/invite-info?token=${encodeURIComponent(token)}`, {}, { retryRead: true }),
   logout: async () => {
     try {
       return await request('/api/auth/logout', json('POST', {}));

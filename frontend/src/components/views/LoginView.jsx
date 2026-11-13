@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../hooks/useApp';
 import FormBuilder from '../ui/FormBuilder';
 import { api } from '../../api/client';
@@ -14,7 +14,22 @@ export default function LoginView() {
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
   const [authLink] = useState(() => readAuthLink());
+  const [inviteDetails, setInviteDetails] = useState(null);
   const demoAuthEnabled = !remoteMode && (import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === 'true');
+
+  useEffect(() => {
+    if (authLink?.type === 'invite' && remoteMode && authLink.accessToken) {
+      api.getInviteInfo(authLink.accessToken)
+        .then((info) => {
+          if (info) setInviteDetails(info);
+        })
+        .catch((err) => {
+          if (err.status === 401 || err.code === 'INVALID_TOKEN' || err.code === 'INVITE_LINK_EXPIRED') {
+            setErrorMsg('This invitation link has expired or is invalid. Request a new email link from your admin.');
+          }
+        });
+    }
+  }, [authLink, remoteMode]);
 
   const demoRoles = ['Admin', 'CEO', 'Manager', 'Employee'];
   const demoUsers = demoRoles.map((r) => S.users.find((u) => u.r === r && u.on)).filter(Boolean);
@@ -165,17 +180,87 @@ export default function LoginView() {
   }
 
   if (remoteMode && authLink) {
+    const isInvite = authLink.type === 'invite';
+    const invitedEmail = inviteDetails?.email || authLink.email || '';
+    const invitedName = inviteDetails?.fullName || authLink.fullName || '';
+    const companyName = inviteDetails?.companyName || authLink.companyName || S.cfg?.co || 'Company Workspace';
+
     return (
       <div id="lg">
         <form className="cd lgc" onSubmit={handleSubmit}>
-          <h2 id="lt">{authLink.type === 'invite' ? 'Accept your workspace invitation' : 'Choose a new password'}</h2>
-          <p><small>{authLink.type === 'invite' ? 'Set a password to finish joining your workspace.' : 'Set a new password to finish recovering your account.'}</small></p>
+          <div style={{ textAlign: 'center', marginBottom: '16px' }}>
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: 'linear-gradient(135deg, var(--ac, #4a4cff), #7c3aed)',
+              color: '#fff',
+              fontSize: '20px',
+              fontWeight: 700,
+              marginBottom: '10px'
+            }}>
+              {(companyName || 'W').charAt(0).toUpperCase()}
+            </div>
+            <h2 id="lt" style={{ fontSize: '22px', margin: '0 0 6px' }}>
+              {isInvite ? `Join ${companyName}` : 'Choose a new password'}
+            </h2>
+            <p style={{ margin: 0, color: 'var(--mu)', fontSize: '13px' }}>
+              {isInvite
+                ? (invitedName ? `Welcome, ${invitedName}! Set your password to accept your invitation.` : 'Set your password to accept your team invitation.')
+                : 'Set a new password to finish recovering your account.'}
+            </p>
+          </div>
+
+          {invitedEmail && (
+            <div style={{
+              background: 'rgba(255,255,255,0.04)',
+              border: '1px solid var(--ln)',
+              borderRadius: '8px',
+              padding: '10px 14px',
+              marginBottom: '14px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: '13px'
+            }}>
+              <span style={{ color: 'var(--mu)' }}>Invited email</span>
+              <strong style={{ color: 'var(--tx)', fontFamily: 'monospace' }}>{invitedEmail}</strong>
+            </div>
+          )}
+
           <label htmlFor="accept_password">New password (min 12 characters)</label>
-          <input id="accept_password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+          <input
+            id="accept_password"
+            type="password"
+            required
+            minLength={12}
+            maxLength={128}
+            autoComplete="new-password"
+            placeholder="At least 12 characters"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
           <label htmlFor="confirm_password">Confirm new password</label>
-          <input id="confirm_password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
-          {errorMsg && <p role="alert" style={{ color: 'var(--er)' }}>{errorMsg}</p>}
-          <p><button type="submit" className="bt" disabled={busy}>{busy ? 'Saving…' : 'Set password and continue'}</button></p>
+          <input
+            id="confirm_password"
+            type="password"
+            required
+            minLength={12}
+            maxLength={128}
+            autoComplete="new-password"
+            placeholder="Repeat your password"
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+          />
+          {errorMsg && <p role="alert" style={{ color: 'var(--er)', margin: '8px 0 0', fontSize: '13px' }}>{errorMsg}</p>}
+          <p style={{ marginTop: '16px' }}>
+            <button type="submit" className="bt" disabled={busy} style={{ width: '100%' }}>
+              {busy ? 'Setting password…' : isInvite ? `Join ${companyName}` : 'Set password and continue'}
+            </button>
+          </p>
         </form>
       </div>
     );
@@ -229,6 +314,24 @@ export default function LoginView() {
   );
 }
 
+function parseJwtPayload(token) {
+  try {
+    const parts = (token || '').split('.');
+    if (parts.length < 2) return null;
+    const base64Url = parts[1];
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+    const jsonPayload = decodeURIComponent(
+      window.atob(base64)
+        .split('')
+        .map((c) => `%${(`00${c.charCodeAt(0).toString(16)}`).slice(-2)}`)
+        .join('')
+    );
+    return JSON.parse(jsonPayload);
+  } catch {
+    return null;
+  }
+}
+
 function readAuthLink() {
   if (typeof window === 'undefined') return null;
   const url = new URL(window.location.href);
@@ -238,5 +341,13 @@ function readAuthLink() {
   const refreshToken = params.get('refresh_token');
   const type = params.get('type');
   if (!accessToken || !refreshToken || !['invite', 'recovery', 'magiclink', 'signup'].includes(type)) return null;
-  return { accessToken, refreshToken, type };
+  const payload = parseJwtPayload(accessToken);
+  return {
+    accessToken,
+    refreshToken,
+    type,
+    email: payload?.email || '',
+    fullName: payload?.user_metadata?.full_name || '',
+    companyName: payload?.user_metadata?.company_name || '',
+  };
 }

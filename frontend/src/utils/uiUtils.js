@@ -36,6 +36,21 @@ export const NAV = [
 
 export const ops = (a) => a.map((x) => [x, x]);
 
+export const DEFAULT_ROLE_PERMISSIONS = {
+  CEO: {
+    pg: ['exec', 'projects', 'tasks', 'calendar', 'analytics', 'resources', 'dept', 'reports', 'users'],
+    cp: ['export', 'approve'],
+  },
+  Manager: {
+    pg: ['projects', 'tasks', 'calendar', 'analytics', 'resources', 'dept', 'reports', 'users'],
+    cp: ['newproj', 'assign', 'export', 'approve'],
+  },
+  Employee: {
+    pg: ['projects', 'tasks', 'calendar', 'users'],
+    cp: [],
+  },
+};
+
 const AVATAR_PALETTE = [
   '#4a4cff', '#0a7a5c', '#8a6300', '#c4302d',
   '#a34fd6', '#2563eb', '#0891b2', '#059669',

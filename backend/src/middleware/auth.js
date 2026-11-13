@@ -73,15 +73,84 @@ export function requireAuth(config) {
 
 export async function attachWorkspace(req, res, next, config) {
   try {
-    const { data: member, error } = await createAdminClient(config)
-      .from('workspace_members')
-      .select('id, workspace_id, auth_user_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
-      .eq('auth_user_id', req.user.id)
-      .eq('is_active', true)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    if (error) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'Could not verify workspace membership.');
+    const adminClient = createAdminClient(config);
+    const userEmail = (req.user.email || '').toLowerCase().trim();
+    const invitedWorkspaceId = req.user.user_metadata?.invited_to_workspace;
+
+    let member = null;
+
+    if (invitedWorkspaceId) {
+      const { data: m1, error: err1 } = await adminClient
+        .from('workspace_members')
+        .select('id, workspace_id, auth_user_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
+        .eq('workspace_id', invitedWorkspaceId)
+        .eq('auth_user_id', req.user.id)
+        .eq('is_active', true)
+        .maybeSingle();
+
+      if (err1) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'Could not verify workspace membership.');
+      if (m1) {
+        member = m1;
+      } else if (userEmail) {
+        const { data: m2, error: err2 } = await adminClient
+          .from('workspace_members')
+          .select('id, workspace_id, auth_user_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
+          .eq('workspace_id', invitedWorkspaceId)
+          .ilike('email', userEmail)
+          .eq('is_active', true)
+          .maybeSingle();
+
+        if (err2) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'Could not verify workspace membership.');
+        if (m2) {
+          member = m2;
+          if (!member.auth_user_id || member.auth_user_id !== req.user.id) {
+            await adminClient
+              .from('workspace_members')
+              .update({ auth_user_id: req.user.id, updated_at: new Date().toISOString() })
+              .eq('id', member.id);
+            member.auth_user_id = req.user.id;
+          }
+        }
+      }
+    }
+
+    if (!member) {
+      const { data: m3, error: err3 } = await adminClient
+        .from('workspace_members')
+        .select('id, workspace_id, auth_user_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
+        .eq('auth_user_id', req.user.id)
+        .eq('is_active', true)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
+      if (err3) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'Could not verify workspace membership.');
+      if (m3) member = m3;
+    }
+
+    if (!member && userEmail) {
+      const { data: m4, error: err4 } = await adminClient
+        .from('workspace_members')
+        .select('id, workspace_id, auth_user_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
+        .ilike('email', userEmail)
+        .eq('is_active', true)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
+      if (err4) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'Could not verify workspace membership.');
+      if (m4) {
+        member = m4;
+        if (!member.auth_user_id || member.auth_user_id !== req.user.id) {
+          await adminClient
+            .from('workspace_members')
+            .update({ auth_user_id: req.user.id, updated_at: new Date().toISOString() })
+            .eq('id', member.id);
+          member.auth_user_id = req.user.id;
+        }
+      }
+    }
+
     if (!member) throw new ApiError(403, 'WORKSPACE_ACCESS_REQUIRED', 'You do not have an active workspace membership.');
     req.member = member;
     next();

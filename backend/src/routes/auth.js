@@ -14,7 +14,7 @@ const registrationSchema = credentialsSchema.extend({
   fullName: z.string().trim().min(2).max(120),
 });
 
-function sessionView(user, member, token = null) {
+function sessionView(user, member, token = null, workspace = null) {
   return {
     authenticated: true,
     user: member ? {
@@ -39,9 +39,92 @@ function sessionView(user, member, token = null) {
       on: 1,
     },
     workspaceId: member?.workspace_id || null,
+    workspaceName: workspace?.name || null,
     needsWorkspace: !member,
     ...(token ? { token } : {}),
   };
+}
+
+export async function resolveMemberForUser(adminClient, user) {
+  const userEmail = (user.email || '').toLowerCase().trim();
+  const invitedWorkspaceId = user.user_metadata?.invited_to_workspace;
+
+  // 1. Prioritize workspace specified in invitation metadata
+  if (invitedWorkspaceId) {
+    const { data: m1 } = await adminClient
+      .from('workspace_members')
+      .select('id, workspace_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active, auth_user_id')
+      .eq('workspace_id', invitedWorkspaceId)
+      .eq('auth_user_id', user.id)
+      .maybeSingle();
+
+    if (m1) return m1;
+
+    if (userEmail) {
+      const { data: m2 } = await adminClient
+        .from('workspace_members')
+        .select('id, workspace_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active, auth_user_id')
+        .eq('workspace_id', invitedWorkspaceId)
+        .ilike('email', userEmail)
+        .maybeSingle();
+
+      if (m2) {
+        if (!m2.auth_user_id || m2.auth_user_id !== user.id) {
+          await adminClient
+            .from('workspace_members')
+            .update({ auth_user_id: user.id, updated_at: new Date().toISOString() })
+            .eq('id', m2.id);
+          m2.auth_user_id = user.id;
+        }
+        return m2;
+      }
+    }
+  }
+
+  // 2. Lookup across any workspace by auth_user_id
+  const { data: m3 } = await adminClient
+    .from('workspace_members')
+    .select('id, workspace_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active, auth_user_id')
+    .eq('auth_user_id', user.id)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (m3) return m3;
+
+  // 3. Fallback across any workspace by email if auth_user_id was not linked yet
+  if (userEmail) {
+    const { data: m4 } = await adminClient
+      .from('workspace_members')
+      .select('id, workspace_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active, auth_user_id')
+      .ilike('email', userEmail)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (m4) {
+      if (!m4.auth_user_id || m4.auth_user_id !== user.id) {
+        await adminClient
+          .from('workspace_members')
+          .update({ auth_user_id: user.id, updated_at: new Date().toISOString() })
+          .eq('id', m4.id);
+        m4.auth_user_id = user.id;
+      }
+      return m4;
+    }
+  }
+
+  return null;
+}
+
+export async function getWorkspaceDetails(adminClient, workspaceId) {
+  if (!workspaceId) return null;
+  const { data } = await adminClient
+    .from('workspaces')
+    .select('id, name')
+    .eq('id', workspaceId)
+    .maybeSingle();
+  return data || null;
 }
 
 export function authRouter(config) {
@@ -91,21 +174,43 @@ export function authRouter(config) {
       const { error: passwordError } = await client.auth.updateUser({ password: input.password });
       if (passwordError) throw new ApiError(422, 'PASSWORD_UPDATE_FAILED', 'The new password could not be saved. Check the password rules and try again.');
       const token = setSessionCookie(res, config, sessionData.session);
-      const { data: member, error: memberError } = await createAdminClient(config)
-        .from('workspace_members')
-        .select('id, workspace_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
-        .eq('auth_user_id', sessionData.user.id)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (memberError) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'Could not verify workspace membership.');
+      const adminClient = createAdminClient(config);
+      const member = await resolveMemberForUser(adminClient, sessionData.user);
       if (member && !member.is_active) {
         clearSessionCookie(res, config);
         throw new ApiError(403, 'ACCOUNT_DEACTIVATED', 'This account is deactivated. Contact your workspace admin.');
       }
-      return res.json(sessionView(sessionData.user, member, token));
+      const workspaceDetails = member?.workspace_id ? await getWorkspaceDetails(adminClient, member.workspace_id) : null;
+      return res.json(sessionView(sessionData.user, member, token, workspaceDetails));
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Use a valid invitation link and choose a password with at least 12 characters.'));
+      return next(error);
+    }
+  });
+
+  router.get('/invite-info', async (req, res, next) => {
+    try {
+      assertSupabaseConfigured(config);
+      const token = typeof req.query.token === 'string' ? req.query.token : '';
+      if (!token) throw new ApiError(400, 'TOKEN_REQUIRED', 'An invitation token is required.');
+      const anonymous = createAnonymousClient(config);
+      const { data: userResult, error: userError } = await anonymous.auth.getUser(token);
+      const user = userResult?.user;
+      if (userError || !user) throw new ApiError(401, 'INVALID_TOKEN', 'The invitation token is invalid or expired.');
+      const adminClient = createAdminClient(config);
+      const member = await resolveMemberForUser(adminClient, user);
+      let companyName = user.user_metadata?.company_name || '';
+      if (!companyName && member?.workspace_id) {
+        const { data: ws } = await adminClient.from('workspaces').select('name').eq('id', member.workspace_id).maybeSingle();
+        if (ws?.name) companyName = ws.name;
+      }
+      return res.json({
+        email: user.email,
+        fullName: member?.display_name || user.user_metadata?.full_name || '',
+        companyName: companyName || '',
+        role: member?.role || 'Employee',
+      });
+    } catch (error) {
       return next(error);
     }
   });
@@ -125,17 +230,12 @@ export function authRouter(config) {
       if (error || !data.session || !data.user) {
         throw new ApiError(401, 'CONFIRMATION_LINK_EXPIRED', 'This confirmation link has expired. Request a new email link.');
       }
-      const { data: member, error: memberError } = await createAdminClient(config)
-        .from('workspace_members')
-        .select('id, workspace_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
-        .eq('auth_user_id', data.user.id)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (memberError) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'Could not verify workspace membership.');
+      const adminClient = createAdminClient(config);
+      const member = await resolveMemberForUser(adminClient, data.user);
       if (member && !member.is_active) throw new ApiError(403, 'ACCOUNT_DEACTIVATED', 'This account is deactivated. Contact your workspace admin.');
       const token = setSessionCookie(res, config, data.session);
-      return res.json(sessionView(data.user, member, token));
+      const workspaceDetails = member?.workspace_id ? await getWorkspaceDetails(adminClient, member.workspace_id) : null;
+      return res.json(sessionView(data.user, member, token, workspaceDetails));
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Use a valid account confirmation link.'));
       return next(error);
@@ -150,19 +250,14 @@ export function authRouter(config) {
       const { data, error } = await client.auth.signInWithPassword({ email: input.email.toLowerCase(), password: input.password });
       if (error || !data.session || !data.user) throw new ApiError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
       const token = setSessionCookie(res, config, data.session);
-      const { data: member, error: memberError } = await createAdminClient(config)
-        .from('workspace_members')
-        .select('id, workspace_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
-        .eq('auth_user_id', data.user.id)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (memberError) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'The account is signed in, but workspace access could not be checked.');
+      const adminClient = createAdminClient(config);
+      const member = await resolveMemberForUser(adminClient, data.user);
       if (member && !member.is_active) {
         clearSessionCookie(res, config);
         throw new ApiError(403, 'ACCOUNT_DEACTIVATED', 'This account is deactivated. Contact your workspace admin.');
       }
-      return res.json(sessionView(data.user, member, token));
+      const workspaceDetails = member?.workspace_id ? await getWorkspaceDetails(adminClient, member.workspace_id) : null;
+      return res.json(sessionView(data.user, member, token, workspaceDetails));
     } catch (error) {
       if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Enter a valid email and password.', error.flatten().fieldErrors));
       return next(error);
@@ -195,21 +290,16 @@ export function authRouter(config) {
 
   router.get('/session', requireAuth(config), async (req, res, next) => {
     try {
-      const { data: member, error } = await createAdminClient(config)
-        .from('workspace_members')
-        .select('id, workspace_id, legacy_id, display_name, email, role, department, designation, reports_to, is_active')
-        .eq('auth_user_id', req.user.id)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (error) throw new ApiError(403, 'MEMBERSHIP_LOOKUP_FAILED', 'Could not verify workspace membership.');
+      const adminClient = createAdminClient(config);
+      const member = await resolveMemberForUser(adminClient, req.user);
       if (member && !member.is_active) {
         clearSessionCookie(res, config);
         throw new ApiError(403, 'ACCOUNT_DEACTIVATED', 'This account is deactivated. Contact your workspace admin.');
       }
       const token = req.authSession ? encryptSession(req.authSession, config.encryptionKey) : null;
       if (token) res.setHeader('X-Session-Token', token);
-      return res.json(sessionView(req.user, member, token));
+      const workspaceDetails = member?.workspace_id ? await getWorkspaceDetails(adminClient, member.workspace_id) : null;
+      return res.json(sessionView(req.user, member, token, workspaceDetails));
     } catch (error) {
       return next(error);
     }

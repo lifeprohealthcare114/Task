@@ -16,8 +16,10 @@ export async function inviteMemberToWorkspace({ admin, config, workspaceId, acto
 
   const displayName = input.displayName || input.name;
 
+  const companyName = current?.state?.cfg?.co || 'Workspace';
+
   const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(input.email.toLowerCase(), {
-    data: { full_name: displayName, invited_to_workspace: workspaceId },
+    data: { full_name: displayName, invited_to_workspace: workspaceId, company_name: companyName },
     redirectTo: config.origins[0],
   });
 
@@ -36,7 +38,7 @@ export async function inviteMemberToWorkspace({ admin, config, workspaceId, acto
       type: 'invite',
       email: input.email.toLowerCase(),
       options: {
-        data: { full_name: displayName, invited_to_workspace: workspaceId },
+        data: { full_name: displayName, invited_to_workspace: workspaceId, company_name: companyName },
         redirectTo: config.origins[0],
       },
     });

@@ -2,6 +2,40 @@ import { z } from 'zod';
 import { ApiError } from './errors.js';
 
 const record = z.record(z.string(), z.unknown());
+
+export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
+  CEO: {
+    pg: ['exec', 'projects', 'tasks', 'calendar', 'analytics', 'resources', 'dept', 'reports', 'users'],
+    cp: ['export', 'approve'],
+  },
+  Manager: {
+    pg: ['projects', 'tasks', 'calendar', 'analytics', 'resources', 'dept', 'reports', 'users'],
+    cp: ['newproj', 'assign', 'export', 'approve'],
+  },
+  Employee: {
+    pg: ['projects', 'tasks', 'calendar', 'users'],
+    cp: [],
+  },
+});
+
+export function normalizePermissions(perm = {}) {
+  const current = perm && typeof perm === 'object' ? perm : {};
+  return {
+    CEO: {
+      pg: Array.isArray(current.CEO?.pg) ? current.CEO.pg : [...DEFAULT_ROLE_PERMISSIONS.CEO.pg],
+      cp: Array.isArray(current.CEO?.cp) ? current.CEO.cp : [...DEFAULT_ROLE_PERMISSIONS.CEO.cp],
+    },
+    Manager: {
+      pg: Array.isArray(current.Manager?.pg) ? current.Manager.pg : [...DEFAULT_ROLE_PERMISSIONS.Manager.pg],
+      cp: Array.isArray(current.Manager?.cp) ? current.Manager.cp : [...DEFAULT_ROLE_PERMISSIONS.Manager.cp],
+    },
+    Employee: {
+      pg: Array.isArray(current.Employee?.pg) ? current.Employee.pg : [...DEFAULT_ROLE_PERMISSIONS.Employee.pg],
+      cp: Array.isArray(current.Employee?.cp) ? current.Employee.cp : [...DEFAULT_ROLE_PERMISSIONS.Employee.cp],
+    },
+    ...current,
+  };
+}
 export const workspaceSchema = z.object({
   cfg: record.default({}),
   users: z.array(record).max(1000).default([]),
@@ -42,6 +76,7 @@ export function sanitizeWorkspace(input) {
     ext: Array.isArray(project.ext) ? project.ext : [],
     p: Number.isFinite(Number(project.p)) ? Number(project.p) : 0,
   }));
+  state.perm = normalizePermissions(state.perm);
   return state;
 }
 
