@@ -1,11 +1,22 @@
-export const dt = (n = 0) =>
-  new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+export const dt = (n = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 export const TD = dt(0);
 
 export const fd = (d) => {
   if (!d) return '';
-  return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+    const [y, m, day] = d.split('-').map(Number);
+    const date = new Date(y, m - 1, day);
+    return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
 export const hm = (m) => Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
@@ -16,8 +27,22 @@ export const nw = () =>
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: 'Asia/Kolkata',
   });
+
+export const timeAgo = (dateOrStr) => {
+  if (!dateOrStr) return '';
+  const date = typeof dateOrStr === 'number' ? new Date(dateOrStr) : new Date(dateOrStr);
+  const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (Number.isNaN(seconds) || seconds < 0) return 'just now';
+  if (seconds < 60) return 'just now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return fd(dateOrStr);
+};
 
 export const dif = (a, b) => Math.round((new Date(a) - new Date(b)) / 864e5);
 

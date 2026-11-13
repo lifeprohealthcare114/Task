@@ -193,6 +193,20 @@ export default function ProjectsView() {
               {Fl.sd === 'd' ? 'Descending' : 'Ascending'}
             </button>
           )}
+
+          {(Boolean(Q) || Boolean(Fl.ps) || Boolean(Fl.so) || Boolean(Fl.sfid)) && (
+            <button
+              type="button"
+              className="bt s"
+              style={{ padding: '5px 12px', fontSize: '12px' }}
+              onClick={() => {
+                dispatch({ type: 'RESET_FILTERS', payload: {} });
+                dispatch({ type: 'SET_QUERY', payload: '' });
+              }}
+            >
+              Reset filters ✕
+            </button>
+          )}
         </span>
 
         <span className="rw wr">

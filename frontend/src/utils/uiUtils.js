@@ -37,6 +37,23 @@ export const NAV = [
 
 export const ops = (a) => a.map((x) => [x, x]);
 
+const AVATAR_PALETTE = [
+  '#4a4cff', '#0a7a5c', '#8a6300', '#c4302d',
+  '#a34fd6', '#2563eb', '#0891b2', '#059669',
+  '#d97706', '#dc2626', '#7c3aed', '#db2777'
+];
+
+export const avatarBg = (id, name = '') => {
+  const str = `${id || ''}-${name || ''}`;
+  let hash = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    hash = ((hash << 5) - hash) + str.charCodeAt(i);
+    hash |= 0;
+  }
+  const index = Math.abs(hash) % AVATAR_PALETTE.length;
+  return AVATAR_PALETTE[index];
+};
+
 export const hl = (p) => {
   if (p.s === 'Completed') return ['g', 'Done'];
   if (late(p)) return ['r', 'At risk'];

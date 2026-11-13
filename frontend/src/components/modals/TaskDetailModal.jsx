@@ -3,7 +3,7 @@ import { useApp } from '../../hooks/useApp';
 import Pill from '../ui/Pill';
 import FormBuilder from '../ui/FormBuilder';
 import { TS, TL } from '../../utils/uiUtils';
-import { fd, dt, dif, eff, fin, late, nw, nxF, TD } from '../../utils/dateUtils';
+import { fd, dt, dif, eff, fin, late, nw, nxF, TD, timeAgo } from '../../utils/dateUtils';
 
 export default function TaskDetailModal({
   taskId,
@@ -39,6 +39,8 @@ export default function TaskDetailModal({
   const [commentInput, setCommentInput] = useState('');
   const [subtaskInput, setSubtaskInput] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [previewAttachment, setPreviewAttachment] = useState(null);
 
   const t = S.tasks.find((x) => x.id === taskId);
   if (!t) return <p>Task not found.</p>;
@@ -52,25 +54,43 @@ export default function TaskDetailModal({
       return;
     }
     setUploading(true);
+    setUploadProgress(15);
+    const progressTimer = setInterval(() => {
+      setUploadProgress((prev) => (prev < 85 ? prev + 15 : prev));
+    }, 250);
+
     try {
       await uploadRemoteAttachment(taskId, file);
+      setUploadProgress(100);
+      toast('Attachment uploaded');
     } catch (error) {
       toast(`Could not upload file: ${error.message}`);
     } finally {
-      setUploading(false);
+      clearInterval(progressTimer);
+      setTimeout(() => {
+        setUploading(false);
+        setUploadProgress(0);
+      }, 500);
     }
   };
 
-  const handleAttachmentDownload = async (attachment) => {
+  const handleAttachmentOpen = async (attachment) => {
+    const filename = attachment.name || attachment.n || 'file';
+    const isImage = /\.(jpg|jpeg|png|gif|webp|svg)$/i.test(filename);
+    const isPdf = /\.pdf$/i.test(filename);
     try {
       const url = await getRemoteAttachmentUrl(taskId, attachment.id);
-      const link = document.createElement('a');
-      link.href = url;
-      link.rel = 'noopener noreferrer';
-      link.download = attachment.name || attachment.n || 'attachment';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      if (isImage || isPdf) {
+        setPreviewAttachment({ url, name: filename, isImage, isPdf });
+      } else {
+        const link = document.createElement('a');
+        link.href = url;
+        link.rel = 'noopener noreferrer';
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
     } catch (error) {
       toast(`Could not open attachment: ${error.message}`);
     }
@@ -551,36 +571,63 @@ export default function TaskDetailModal({
     );
   };
 
-  // Format comment text with @mention highlights
+  // Format comment text with @mention highlights, clickable links, and multiline support
   const renderCommentText = (txt) => {
-    const parts = txt.split(/(@[A-Za-z]+)/g);
-    return parts.map((part, i) => {
-      if (part.startsWith('@')) {
-        const name = part.slice(1).toLowerCase();
-        const matchesUser = S.users.some((u) => u.n.split(' ')[0].toLowerCase() === name);
-        if (matchesUser) {
-          return (
-            <b key={i} style={{ color: 'var(--ac)' }}>
-              {part}
-            </b>
-          );
-        }
-      }
-      return part;
+    if (!txt) return null;
+    const lines = txt.split('\n');
+    return lines.map((line, lineIdx) => {
+      const parts = line.split(/(https?:\/\/[^\s]+|@[A-Za-z]+)/g);
+      return (
+        <React.Fragment key={lineIdx}>
+          {parts.map((part, i) => {
+            if (/^https?:\/\/[^\s]+$/.test(part)) {
+              return (
+                <a
+                  key={i}
+                  href={part}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--ac)', textDecoration: 'underline' }}
+                >
+                  {part}
+                </a>
+              );
+            }
+            if (part.startsWith('@')) {
+              const name = part.slice(1).toLowerCase();
+              const matchesUser = S.users.some((u) => u.n.split(' ')[0].toLowerCase() === name);
+              if (matchesUser) {
+                return (
+                  <b key={i} style={{ color: 'var(--ac)' }}>
+                    {part}
+                  </b>
+                );
+              }
+            }
+            return part;
+          })}
+          {lineIdx < lines.length - 1 && <br />}
+        </React.Fragment>
+      );
     });
   };
 
   return (
     <div>
-      <p>
-        <Pill status={TL[t.s] || t.s} />
-        {t.rec ? <span className="p b"> ↻ {t.rec}</span> : null}
-        {t.acc === 'pending' ? <span className="p y"> Awaiting accept</span> : null}
-        {t.acc === 'declined' ? <span className="p r"> Declined</span> : null}
-        {isBlocked ? <span className="p r"> Blocked by {tn(t.dep)}</span> : null}{' '}
-        <small>
-          {pn(t.pr)} · {t.pri} priority · {t.est} h
-        </small>
+      <p className="rw sp wr" style={{ alignItems: 'center' }}>
+        <span>
+          <Pill status={TL[t.s] || t.s} />
+          {t.rec ? <span className="p b"> ↻ {t.rec}</span> : null}
+          {t.acc === 'pending' ? <span className="p y"> Awaiting accept</span> : null}
+          {t.acc === 'declined' ? <span className="p r"> Declined</span> : null}
+          {isBlocked ? <span className="p r"> Blocked by {tn(t.dep)}</span> : null}{' '}
+          <small>
+            {pn(t.pr)} · {t.pri} priority · {t.est} h
+          </small>
+        </span>
+        <span className="dirty-indicator saved">
+          ✓ All changes saved
+        </span>
       </p>
 
       {t.desc && <p>{t.desc}</p>}
@@ -771,15 +818,15 @@ export default function TaskDetailModal({
             style={{ margin: '4px 0' }}
             role={a.id && remoteMode ? 'button' : undefined}
             tabIndex={a.id && remoteMode ? 0 : undefined}
-            onClick={a.id && remoteMode ? () => handleAttachmentDownload(a) : undefined}
+            onClick={a.id && remoteMode ? () => handleAttachmentOpen(a) : undefined}
             onKeyDown={a.id && remoteMode ? (event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
-                handleAttachmentDownload(a);
+                handleAttachmentOpen(a);
               }
             } : undefined}
           >
-            📎 {a.n} <small>{a.k} · {a.u} · {a.w}</small>
+            📎 {a.n} <small>{a.k} · {a.u} · {a.w} (tap to preview)</small>
           </p>
         ))
       ) : (
@@ -793,12 +840,25 @@ export default function TaskDetailModal({
       )}
 
       {isEditableByRole && (
-        <p style={{ marginTop: '8px' }}>
+        <div style={{ marginTop: '8px' }}>
           <label htmlFor={`task-attachment-${taskId}`}>Add a file (PDF, image, text, DOCX, or XLSX; max 20 MB)</label>
-          <input id={`task-attachment-${taskId}`} type="file" accept="application/pdf,text/plain,image/png,image/jpeg,image/webp,.docx,.xlsx" disabled={uploading || !remoteMode} onChange={handleAttachmentUpload} />
-          {uploading && <small role="status">Uploading file…</small>}
+          <input
+            id={`task-attachment-${taskId}`}
+            type="file"
+            accept="application/pdf,text/plain,image/png,image/jpeg,image/webp,.docx,.xlsx"
+            disabled={uploading || !remoteMode}
+            onChange={handleAttachmentUpload}
+          />
+          {uploading && (
+            <div style={{ marginTop: '6px' }}>
+              <small role="status">Uploading file… {uploadProgress}%</small>
+              <div className="upload-progress-bar">
+                <div className="upload-progress-fill" style={{ width: `${uploadProgress}%` }} />
+              </div>
+            </div>
+          )}
           {!remoteMode && <small>Connect the workspace backend to enable private file uploads.</small>}
-        </p>
+        </div>
       )}
 
       {/* Followers */}
@@ -819,32 +879,36 @@ export default function TaskDetailModal({
       <h4>Comments</h4>
       {t.c && t.c.length ? (
         t.c.map((c, i) => (
-          <p key={i}>
-            <b>{c[0]}</b> <small>{c[2] || ''}{c[3] ? ' · edited' : ''}</small>
-            {cmOk(c) && (
-              <>
-                {' '}
-                <button
-                  type="button"
-                  className="x"
-                  style={{ fontSize: '12px' }}
-                  onClick={() => handleEditComment(i)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="x"
-                  style={{ fontSize: '12px' }}
-                  onClick={() => handleDeleteComment(i)}
-                >
-                  Delete
-                </button>
-              </>
-            )}
-            <br />
-            {renderCommentText(c[1])}
-          </p>
+          <div key={i} style={{ marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid var(--ln)' }}>
+            <div className="rw sp">
+              <span>
+                <b>{c[0]}</b> <small title={c[2]}>{timeAgo(c[2]) || c[2] || ''}{c[3] ? ' · edited' : ''}</small>
+              </span>
+              {cmOk(c) && (
+                <span>
+                  <button
+                    type="button"
+                    className="x"
+                    style={{ fontSize: '12px', marginRight: '6px' }}
+                    onClick={() => handleEditComment(i)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="x"
+                    style={{ fontSize: '12px' }}
+                    onClick={() => handleDeleteComment(i)}
+                  >
+                    Delete
+                  </button>
+                </span>
+              )}
+            </div>
+            <div style={{ marginTop: '4px', fontSize: '13px' }}>
+              {renderCommentText(c[1])}
+            </div>
+          </div>
         ))
       ) : (
         <small>No comments yet.</small>
@@ -900,6 +964,35 @@ export default function TaskDetailModal({
           </button>
         )}
       </p>
+
+      {/* Inline File Preview Modal */}
+      {previewAttachment && (
+        <div className="preview-backdrop" onClick={() => setPreviewAttachment(null)}>
+          <div className="preview-container" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="preview-close"
+              aria-label="Close preview"
+              onClick={() => setPreviewAttachment(null)}
+            >
+              ✕
+            </button>
+            <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--ln)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <b>{previewAttachment.name}</b>
+              <a href={previewAttachment.url} download={previewAttachment.name} className="bt s" style={{ padding: '4px 10px', fontSize: '12px' }}>
+                Download
+              </a>
+            </div>
+            <div style={{ display: 'grid', placeItems: 'center', padding: '12px', overflow: 'auto', minWidth: '320px', minHeight: '240px' }}>
+              {previewAttachment.isImage ? (
+                <img src={previewAttachment.url} alt={previewAttachment.name} style={{ maxWidth: '100%', maxHeight: '75vh', objectFit: 'contain' }} />
+              ) : previewAttachment.isPdf ? (
+                <iframe src={previewAttachment.url} title={previewAttachment.name} style={{ width: '80vw', height: '75vh', border: 0 }} />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

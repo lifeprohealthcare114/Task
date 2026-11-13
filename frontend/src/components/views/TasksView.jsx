@@ -354,6 +354,20 @@ export default function TasksView() {
             value={Q}
             onChange={(e) => handleQueryChange(e.target.value)}
           />
+
+          {(Boolean(Q) || Boolean(Fl.ts) || Boolean(Fl.tp) || Boolean(Fl.ta) || Boolean(Fl.tpr) || Boolean(Fl.sfid)) && (
+            <button
+              type="button"
+              className="bt s"
+              style={{ padding: '5px 12px', fontSize: '12px' }}
+              onClick={() => {
+                dispatch({ type: 'RESET_FILTERS', payload: {} });
+                dispatch({ type: 'SET_QUERY', payload: '' });
+              }}
+            >
+              Reset filters ✕
+            </button>
+          )}
         </span>
 
         <span className="rw wr">
@@ -712,12 +726,92 @@ export default function TasksView() {
                           {t.rec && `↻ ${t.rec}`}
                         </small>
                       )}
+
+                      {!isCeo && (
+                        <div
+                          className="rw sp"
+                          style={{ marginTop: '4px' }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <small style={{ color: 'var(--mu)' }}>Move:</small>
+                          <select
+                            aria-label={`Change status for ${t.t}`}
+                            value={t.s}
+                            style={{ padding: '2px 6px', fontSize: '11px', borderRadius: '6px' }}
+                            onChange={(e) => handleTaskStatusChange(t.id, e.target.value)}
+                          >
+                            {TS.map((st) => (
+                              <option key={st} value={st}>{st}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
+
+                {colTasks.length === 0 && (
+                  <div className="kb-empty-target">
+                    <b>No tasks here</b>
+                    <small>Drop to update status</small>
+                  </div>
+                )}
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Floating Sticky Bulk Actions Bar */}
+      {BK.length > 0 && (
+        <div className="bulk-bar" role="toolbar" aria-label="Bulk actions">
+          <span>{BK.length} task{BK.length > 1 ? 's' : ''} selected</span>
+          <select
+            aria-label="Bulk status change"
+            defaultValue=""
+            style={{ padding: '4px 8px', fontSize: '12px' }}
+            onChange={(e) => {
+              if (e.target.value) handleBulkStatus(e.target.value);
+              e.target.value = '';
+            }}
+          >
+            <option value="" disabled>Set Status…</option>
+            {TS.map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Bulk assign"
+            defaultValue=""
+            style={{ padding: '4px 8px', fontSize: '12px' }}
+            onChange={(e) => {
+              if (e.target.value) handleBulkAssign(e.target.value);
+              e.target.value = '';
+            }}
+          >
+            <option value="" disabled>Assign to…</option>
+            {S.users.filter((u) => u.on && !u.arch).map((u) => (
+              <option key={u.id} value={u.id}>{u.n}</option>
+            ))}
+          </select>
+          {can() && (
+            <button
+              type="button"
+              className="bt d"
+              style={{ padding: '4px 10px', fontSize: '12px' }}
+              onClick={handleBulkArchive}
+            >
+              Archive
+            </button>
+          )}
+          <button
+            type="button"
+            className="bt s"
+            style={{ padding: '4px 10px', fontSize: '12px' }}
+            onClick={clearBulk}
+          >
+            Clear ✕
+          </button>
         </div>
       )}
     </div>

@@ -1,6 +1,24 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../hooks/useApp';
-import { NAV } from '../../utils/uiUtils';
+import { NAV, avatarBg } from '../../utils/uiUtils';
+
+function highlightMatch(text, query) {
+  if (!query) return text;
+  const lowerText = text.toLowerCase();
+  const lowerQuery = query.toLowerCase();
+  const index = lowerText.indexOf(lowerQuery);
+  if (index === -1) return text;
+  const before = text.slice(0, index);
+  const match = text.slice(index, index + query.length);
+  const after = text.slice(index + query.length);
+  return (
+    <>
+      {before}
+      <mark className="search-hl">{match}</mark>
+      {after}
+    </>
+  );
+}
 
 export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal }) {
   const {
@@ -20,6 +38,7 @@ export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal })
   } = useApp();
 
   const [searchVal, setSearchVal] = useState('');
+  const [highlightIndex, setHighlightIndex] = useState(-1);
 
   // Find page title from NAV
   const currentNav = NAV.find((n) => n[0] === route);
@@ -87,8 +106,13 @@ export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal })
     return [...pResults, ...tResults, ...uResults].slice(0, 12);
   }, [searchVal, role, vp, vt, vu, S.users]);
 
+  useEffect(() => {
+    setHighlightIndex(-1);
+  }, [searchVal]);
+
   const handleSelectSearchResult = (item) => {
     setSearchVal('');
+    setHighlightIndex(-1);
     dispatch({ type: 'CLOSE_DROPDOWNS' });
     if (item.type === 'project' && onOpenProject) {
       onOpenProject(item.id);
@@ -96,6 +120,31 @@ export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal })
       onOpenTask(item.id);
     } else if (item.type === 'person') {
       navigate(item.route);
+    }
+  };
+
+  const handleSearchKeyDown = (e) => {
+    if (!searchVal.trim() || !searchResults.length) {
+      if (e.key === 'Escape') setSearchVal('');
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightIndex((prev) => (prev + 1) % searchResults.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightIndex((prev) => (prev - 1 + searchResults.length) % searchResults.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (highlightIndex >= 0 && searchResults[highlightIndex]) {
+        handleSelectSearchResult(searchResults[highlightIndex]);
+      } else if (searchResults.length > 0) {
+        handleSelectSearchResult(searchResults[0]);
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setSearchVal('');
+      setHighlightIndex(-1);
     }
   };
 
@@ -123,6 +172,7 @@ export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal })
           aria-controls="sr"
           value={searchVal}
           onChange={(e) => setSearchVal(e.target.value)}
+          onKeyDown={handleSearchKeyDown}
           style={{ width: '260px' }}
         />
         {searchVal.trim() && (
@@ -132,10 +182,10 @@ export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal })
                 <button
                   type="button"
                   key={idx}
-                  className="dd-item"
+                  className={`dd-item ${highlightIndex === idx ? 'search-focused' : ''}`}
                   onClick={() => handleSelectSearchResult(item)}
                 >
-                  {item.label}
+                  {highlightMatch(item.label, searchVal.trim())}
                 </button>
               ))
             ) : (
@@ -179,7 +229,7 @@ export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal })
             className="x u"
             onClick={() => handleToggleDropdown('um')}
           >
-            <span id="av" className="av">
+            <span id="av" className="av" style={{ background: avatarBg(me.id, me.n) }}>
               {userInitials}
             </span>
             <span id="un">

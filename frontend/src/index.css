@@ -1,7 +1,7 @@
 :root{--bg:#f3f4ff;--cd:#fff;--tx:#0f1230;--mu:#686d8f;--tg:#0a7a5c;--ty:#8a6300;--tr:#c4302d;--to:#b04a0c;--ac:#4a4cff;--sb:#4a4cff;--ln:#e8eaf6;--ok:#12a57f;--wr:#e5a400;--er:#f0524f;--pu:#a34fd6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1126;--cd:#1a1d3a;--tx:#eceeff;--mu:#9a9ec6;--ln:#2b2f58;--tg:#3ddcae;--ty:#f0c23a;--tr:#ff7b78;--to:#ff9a5c}}
-:root[data-theme=dark]{--bg:#0f1126;--cd:#1a1d3a;--tx:#eceeff;--mu:#9a9ec6;--ln:#2b2f58;--tg:#3ddcae;--ty:#f0c23a;--tr:#ff7b78;--to:#ff9a5c}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1126;--cd:#1a1d3a;--tx:#eceeff;--mu:#aeb3dc;--ln:#353a6e;--tg:#3ddcae;--ty:#f0c23a;--tr:#ff7b78;--to:#ff9a5c}}
+:root[data-theme=dark]{--bg:#0f1126;--cd:#1a1d3a;--tx:#eceeff;--mu:#aeb3dc;--ln:#353a6e;--tg:#3ddcae;--ty:#f0c23a;--tr:#ff7b78;--to:#ff9a5c}
 *,*:before,*:after{box-sizing:border-box}html,body{height:100%;margin:0}
 #root{height:100%}
 body{font:14px 'Plus Jakarta Sans',system-ui,sans-serif;background:var(--bg);color:var(--tx)}
@@ -79,3 +79,31 @@ label{display:block;margin:10px 0 4px;color:var(--mu);font-size:12px}label~input
   #globalSearch{width:clamp(108px,31vw,165px)!important}
   .mb{padding:16px;max-height:92dvh}
 }
+
+/* UI & UX Polish additions */
+.kb-empty-target{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 12px;border:2px dashed var(--ln);border-radius:12px;color:var(--mu);text-align:center;font-size:12px;margin-top:10px;min-height:100px;user-select:none;transition:border-color .15s, background .15s}
+.col.over .kb-empty-target{border-color:var(--ac);background:rgba(74,76,255,0.06);color:var(--ac)}
+.bulk-bar{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--cd);border:1px solid var(--ac);box-shadow:0 8px 32px rgba(0,0,0,0.22);border-radius:30px;padding:8px 18px;display:flex;align-items:center;gap:10px;z-index:25;animation:bulkSlideUp 0.2s ease-out;white-space:nowrap}
+@keyframes bulkSlideUp{from{transform:translate(-50%,20px);opacity:0}to{transform:translate(-50%,0);opacity:1}}
+.bulk-bar span{font-weight:600;font-size:13px;color:var(--tx)}
+.cal-more-btn{display:inline-block;padding:2px 6px;margin-top:3px;font-size:11px;font-weight:600;color:var(--ac);background:rgba(74,76,255,0.08);border:0;border-radius:6px;cursor:pointer;width:100%;text-align:left}
+.cal-more-btn:hover{background:rgba(74,76,255,0.18)}
+.cal-agenda{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.cal-agenda-day{background:var(--cd);border:1px solid var(--ln);border-radius:14px;padding:14px}
+.cal-agenda-header{font-weight:600;font-size:13px;color:var(--tx);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+mark.search-hl{background:#ffd54f66;color:inherit;font-weight:700;border-radius:2px;padding:0 2px}
+.dd div.search-focused{background:var(--bg);outline:1.5px solid var(--ac);border-radius:8px}
+.field-error{color:var(--er);font-size:11px;margin-top:4px;display:block}
+input.invalid,select.invalid,textarea.invalid{border-color:var(--er) !important;box-shadow:0 0 0 2px rgba(240,82,79,0.2)}
+.dirty-indicator{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.dirty-indicator.unsaved{color:var(--to)}
+.dirty-indicator.saved{color:var(--ok)}
+.upload-progress-bar{height:5px;background:var(--ln);border-radius:3px;overflow:hidden;margin:8px 0;width:100%}
+.upload-progress-fill{height:100%;background:var(--ac);transition:width 0.2s ease-out}
+.preview-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:50;display:flex;align-items:center;justify-content:center;padding:20px}
+.preview-container{background:var(--cd);border-radius:16px;overflow:hidden;max-width:90vw;max-height:90vh;display:flex;flex-direction:column;position:relative}
+.preview-container img{max-width:100%;max-height:80vh;object-fit:contain}
+.preview-container iframe{width:80vw;height:80vh;border:0}
+.preview-close{position:absolute;top:10px;right:10px;background:rgba(0,0,0,0.6);color:#fff;border:0;border-radius:50%;width:32px;height:32px;display:grid;place-items:center;cursor:pointer;z-index:10}
+.touch-action-btn{display:inline-flex;align-items:center;justify-content:center;padding:3px 8px;font-size:11px;border-radius:6px;background:var(--ln);border:0;cursor:pointer;color:var(--tx)}
+

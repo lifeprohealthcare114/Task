@@ -667,7 +667,7 @@ export function AppProvider({ children, initialState: hydratedState }) {
         }
       }
     };
-    const timer = window.setInterval(pollVersion, 30000);
+    const timer = window.setInterval(pollVersion, 10000);
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') pollVersion();
     };

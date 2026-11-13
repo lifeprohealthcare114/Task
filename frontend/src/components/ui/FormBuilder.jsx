@@ -39,22 +39,69 @@ export default function FormBuilder({ fields = [], submitText = 'Submit', submit
     return initial;
   });
 
+  const [errors, setErrors] = useState({});
+
   const handleChange = (name, value) => {
     setFormData((prev) => ({ ...prev, [name]: value }));
+    if (errors[name]) {
+      setErrors((prev) => {
+        const next = { ...prev };
+        delete next[name];
+        return next;
+      });
+    }
+  };
+
+  const validate = () => {
+    const errs = {};
+    normalizedFields.forEach(({ label, name, type, required }) => {
+      const val = formData[name];
+      const cleanType = typeof type === 'string' ? type.replace('?', '') : 'text';
+
+      if (required && (val === undefined || val === null || String(val).trim() === '')) {
+        errs[name] = `${label || 'This field'} is required.`;
+      } else if (cleanType === 'email' && val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(val))) {
+        errs[name] = 'Enter a valid email address.';
+      } else if (cleanType === 'number' && val !== '' && Number(val) < 0) {
+        errs[name] = 'Must be zero or greater.';
+      }
+    });
+
+    // Check date pairs (start vs end/due)
+    const startField = normalizedFields.find((f) => ['start', 'start_date'].includes(f.name));
+    const dueField = normalizedFields.find((f) => ['end', 'due', 'due_date', 'deadline'].includes(f.name));
+    if (startField && dueField && formData[startField.name] && formData[dueField.name]) {
+      if (formData[dueField.name] < formData[startField.name]) {
+        errs[dueField.name] = 'Must be on or after start date.';
+      }
+    }
+
+    // Check password matching pairs
+    if (formData.a !== undefined && formData.b !== undefined && formData.a !== formData.b) {
+      errs.b = 'Passwords do not match.';
+    }
+    if (formData.password !== undefined && formData.confirmPassword !== undefined && formData.password !== formData.confirmPassword) {
+      errs.confirmPassword = 'Passwords do not match.';
+    }
+
+    setErrors(errs);
+    return Object.keys(errs).length === 0;
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (!validate()) return;
     if (onSubmit) {
       onSubmit(formData);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit}>
+    <form onSubmit={handleSubmit} noValidate>
       {normalizedFields.map(({ label, name, type, optOrVal, required }, idx) => {
         const id = `f_${name}_${idx}`;
         const cleanType = typeof type === 'string' ? type.replace('?', '') : 'text';
+        const fieldError = errors[name];
 
         if (cleanType === 'select') {
           const options = Array.isArray(optOrVal) ? optOrVal : [];
@@ -64,6 +111,7 @@ export default function FormBuilder({ fields = [], submitText = 'Submit', submit
               <select
                 id={id}
                 name={name}
+                className={fieldError ? 'invalid' : ''}
                 value={formData[name] ?? ''}
                 required={required}
                 onChange={(e) => handleChange(name, e.target.value)}
@@ -77,6 +125,7 @@ export default function FormBuilder({ fields = [], submitText = 'Submit', submit
                   );
                 })}
               </select>
+              {fieldError && <span className="field-error" role="alert">{fieldError}</span>}
             </React.Fragment>
           );
         }
@@ -88,6 +137,7 @@ export default function FormBuilder({ fields = [], submitText = 'Submit', submit
               id={id}
               name={name}
               type={cleanType}
+              className={fieldError ? 'invalid' : ''}
               step={cleanType === 'number' ? 'any' : undefined}
               min={cleanType === 'number' ? 0 : undefined}
               autoComplete={
@@ -101,6 +151,7 @@ export default function FormBuilder({ fields = [], submitText = 'Submit', submit
               value={formData[name] ?? ''}
               onChange={(e) => handleChange(name, e.target.value)}
             />
+            {fieldError && <span className="field-error" role="alert">{fieldError}</span>}
           </React.Fragment>
         );
       })}
