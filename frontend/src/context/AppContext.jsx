@@ -600,6 +600,14 @@ export function AppProvider({ children, initialState: hydratedState }) {
     saveInFlightRef.current = true;
     setSyncStatus('pending');
     try {
+      try {
+        const latestWs = await api.workspace();
+        if (latestWs?.version) {
+          remoteVersionRef.current = latestWs.version;
+        }
+      } catch {
+        // Fall back to existing ref if lookup fails
+      }
       const snapshot = makeRemoteSnapshot(S);
       const result = await api.saveWorkspace(snapshot, remoteVersionRef.current);
       remoteVersionRef.current = result.version;
@@ -613,6 +621,7 @@ export function AppProvider({ children, initialState: hydratedState }) {
       dispatch({ type: 'SYNC_REMOTE_VERSIONS', payload: { rowVersions: result.rowVersions, version: result.version } });
       setSyncStatus('saved');
       setTimeout(() => setSyncStatus((current) => current === 'saved' ? 'idle' : current), 2000);
+      toast('Workspace saved');
     } catch (error) {
       setSyncStatus(error.status === 409 ? 'conflict' : 'error');
       toast(`Could not save changes: ${error.message}`);

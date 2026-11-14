@@ -5,7 +5,7 @@ import Donut from '../ui/Donut';
 import Gauge from '../ui/Gauge';
 import Pill from '../ui/Pill';
 import { ST, TL, COL, NAV } from '../../utils/uiUtils';
-import { fd, dif, eff, late, TD } from '../../utils/dateUtils';
+import { fd, dif, eff, late, TD, nw } from '../../utils/dateUtils';
 
 export default function OverviewView() {
   const {
@@ -54,6 +54,31 @@ export default function OverviewView() {
 
   // Access requests for admin
   const pendingAccessRequests = (S.req || []).filter((x) => x.st === 'pending');
+
+  // Tasks waiting for current user's acceptance
+  const pendingTaskAcceptances = me
+    ? (S.tasks || []).filter((t) => t.a === me.id && t.acc === 'pending' && t.s !== 'Done')
+    : [];
+
+  const handleDecideTaskAcceptance = (taskId, accepted) => {
+    const task = (S.tasks || []).find((t) => t.id === taskId);
+    if (!task) return;
+    const nowTime = nw();
+    mutateS((curr) => ({
+      ...curr,
+      tasks: (curr.tasks || []).map((item) =>
+        item.id === taskId
+          ? {
+              ...item,
+              acc: accepted ? 'accepted' : 'declined',
+              hs: [{ t: nowTime, u: me.n, m: accepted ? 'Accepted the task' : 'Declined the task' }, ...(item.hs || [])],
+            }
+          : item
+      ),
+    }));
+    log(`${me.n} ${accepted ? 'accepted' : 'declined'} ${task.t}`);
+    toast(accepted ? `Accepted: ${task.t}` : `Declined: ${task.t}`);
+  };
 
   const handleDecideExtension = (kind, id, approved) => {
     const list = kind === 'p' ? S.projects : S.tasks;
@@ -228,6 +253,52 @@ export default function OverviewView() {
           </div>
         </div>
       </div>
+
+      {/* Pending task acceptance for current user */}
+      {pendingTaskAcceptances.length > 0 && (
+        <div className="cd mt" style={{ borderLeft: '4px solid var(--ty)' }}>
+          <div className="rw sp wr">
+            <b>Tasks awaiting your acceptance ({pendingTaskAcceptances.length})</b>
+            <small style={{ color: 'var(--ty)' }}>Please review and accept or decline your task assignments</small>
+          </div>
+          {pendingTaskAcceptances.map((task) => (
+            <p key={task.id} className="rw sp wr" style={{ margin: '10px 0 0', padding: '8px 0', borderBottom: '1px solid var(--ln)' }}>
+              <span>
+                <button
+                  type="button"
+                  className="table-link"
+                  style={{ fontWeight: 600, fontSize: '14px' }}
+                  onClick={() => openTask(task.id)}
+                >
+                  {task.t}
+                </button>
+                <br />
+                <small>
+                  Project: {P.find((p) => p.id === task.pr)?.n || '—'} · Deadline: {fd(eff(task))}
+                </small>
+              </span>
+              <span>
+                <button
+                  type="button"
+                  className="bt"
+                  style={{ padding: '5px 14px', fontSize: '12px' }}
+                  onClick={() => handleDecideTaskAcceptance(task.id, true)}
+                >
+                  Accept task
+                </button>{' '}
+                <button
+                  type="button"
+                  className="bt d"
+                  style={{ padding: '5px 14px', fontSize: '12px' }}
+                  onClick={() => handleDecideTaskAcceptance(task.id, false)}
+                >
+                  Decline
+                </button>
+              </span>
+            </p>
+          ))}
+        </div>
+      )}
 
       {/* Pending extension requests waiting for approval */}
       {(role === 'Admin' || role === 'Manager') && pendingExtensions.length > 0 && (

@@ -156,7 +156,9 @@ export default function ArchiveView() {
               ))
             ) : (
               <tr>
-                <td colSpan={3}>Nothing archived</td>
+                <td colSpan={3} style={{ textAlign: 'center', color: 'var(--mu)', padding: '24px 8px' }}>
+                  No archived projects
+                </td>
               </tr>
             )}
           </tbody>
@@ -192,7 +194,9 @@ export default function ArchiveView() {
               })
             ) : (
               <tr>
-                <td colSpan={3}>Nothing archived</td>
+                <td colSpan={3} style={{ textAlign: 'center', color: 'var(--mu)', padding: '24px 8px' }}>
+                  No archived tasks
+                </td>
               </tr>
             )}
           </tbody>
@@ -217,7 +221,9 @@ export default function ArchiveView() {
               ))
             ) : (
               <tr>
-                <td colSpan={3}>Nothing archived</td>
+                <td colSpan={3} style={{ textAlign: 'center', color: 'var(--mu)', padding: '24px 8px' }}>
+                  No deactivated or archived members
+                </td>
               </tr>
             )}
           </tbody>

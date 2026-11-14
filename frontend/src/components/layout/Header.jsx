@@ -72,6 +72,20 @@ export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal })
     dispatch({ type: 'SET_DROPDOWN', payload: id });
   };
 
+  const handleNotificationClick = (n) => {
+    dispatch({ type: 'CLOSE_DROPDOWNS' });
+    const msg = n.m || '';
+    const matchedTask = (S.tasks || []).find((t) => t.t && msg.includes(t.t));
+    if (matchedTask && onOpenTask) {
+      onOpenTask(matchedTask.id);
+      return;
+    }
+    const matchedProject = (S.projects || []).find((p) => p.n && msg.includes(p.n));
+    if (matchedProject && onOpenProject) {
+      onOpenProject(matchedProject.id);
+    }
+  };
+
   // Search results
   const searchResults = useMemo(() => {
     const q = searchVal.trim().toLowerCase();
@@ -213,10 +227,18 @@ export default function Header({ onOpenProject, onOpenTask, onOpenAccessModal })
         <div className={`dd ${activeDropdown === 'bl' ? 'on' : ''}`} id="bl">
           {notifications.length ? (
             notifications.map((n, i) => (
-              <div key={i}>{n.m}</div>
+              <div
+                key={i}
+                className="dd-item"
+                style={{ cursor: 'pointer', padding: '8px 10px', borderBottom: '1px solid var(--ln)' }}
+                onClick={() => handleNotificationClick(n)}
+              >
+                <div style={{ fontSize: '13px', color: 'var(--tx)' }}>{n.m}</div>
+                {n.t && <small style={{ color: 'var(--mu)', marginTop: '2px', display: 'block' }}>{n.t}</small>}
+              </div>
             ))
           ) : (
-            <div>No notifications</div>
+            <div style={{ padding: '12px', textAlign: 'center', color: 'var(--mu)' }}>No notifications</div>
           )}
         </div>
       </div>

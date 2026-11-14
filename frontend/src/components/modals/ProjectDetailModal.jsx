@@ -59,9 +59,30 @@ export default function ProjectDetailModal({
   // Status or progress update
   const handleUpdate = async (k, v) => {
     if (!isEditable) return;
-    if (k === 's' && v === 'Completed' && S.tasks.some((t) => t.pr === projectId && t.s !== 'Done')) {
-      toast('Finish or archive the open tasks first');
-      return;
+    if (k === 's' && v === 'Completed') {
+      const openTasks = S.tasks.filter((t) => t.pr === projectId && t.s !== 'Done');
+      if (openTasks.length > 0) {
+        openModal(`Cannot complete ${p.n}`, ({ closeModal: cm }) => (
+          <div>
+            <p style={{ color: 'var(--wr)', fontWeight: 600 }}>
+              Finish or archive all open tasks before completing this project.
+            </p>
+            <p><small>{openTasks.length} task(s) still open:</small></p>
+            <div style={{ maxHeight: '200px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {openTasks.map((ot) => (
+                <div key={ot.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', background: 'var(--bg)', borderRadius: '6px', fontSize: '13px' }}>
+                  <span>{ot.t}</span>
+                  <span className="p y">{ot.s}</span>
+                </div>
+              ))}
+            </div>
+            <p style={{ marginTop: '16px', textAlign: 'right' }}>
+              <button type="button" className="bt" onClick={cm}>Got it</button>
+            </p>
+          </div>
+        ));
+        return;
+      }
     }
     const updatedProject = { ...p, [k]: v };
     if (k === 's' && v === 'Completed') updatedProject.p = 100;

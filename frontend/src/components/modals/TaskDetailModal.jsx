@@ -36,11 +36,27 @@ export default function TaskDetailModal({
     archiveRemoteTask,
   } = useApp();
 
-  const [commentInput, setCommentInput] = useState('');
+  const [commentInput, setCommentInput] = useState(() => {
+    try {
+      return sessionStorage.getItem(`draft_comment_${taskId}`) || '';
+    } catch {
+      return '';
+    }
+  });
   const [subtaskInput, setSubtaskInput] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [previewAttachment, setPreviewAttachment] = useState(null);
+
+  const handleCommentChange = (val) => {
+    setCommentInput(val);
+    try {
+      if (val) sessionStorage.setItem(`draft_comment_${taskId}`, val);
+      else sessionStorage.removeItem(`draft_comment_${taskId}`);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const t = S.tasks.find((x) => x.id === taskId);
   if (!t) return <p>Task not found.</p>;
@@ -49,6 +65,10 @@ export default function TaskDetailModal({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      toast('File is too large. The maximum attachment size is 20MB.');
+      return;
+    }
     if (!remoteMode) {
       toast('Connect the workspace backend to upload files.');
       return;
@@ -360,6 +380,11 @@ export default function TaskDetailModal({
       toast('Mention sent');
     }
     setCommentInput('');
+    try {
+      sessionStorage.removeItem(`draft_comment_${taskId}`);
+    } catch {
+      // Ignore
+    }
   };
 
   // Edit comment
@@ -921,7 +946,7 @@ export default function TaskDetailModal({
             type="text"
             required
             value={commentInput}
-            onChange={(e) => setCommentInput(e.target.value)}
+            onChange={(e) => handleCommentChange(e.target.value)}
             placeholder="Write a comment..."
             style={{ flex: 1 }}
           />

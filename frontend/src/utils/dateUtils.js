@@ -44,13 +44,27 @@ export const timeAgo = (dateOrStr) => {
   return fd(dateOrStr);
 };
 
-export const dif = (a, b) => Math.round((new Date(a) - new Date(b)) / 864e5);
+export const parseLocalDate = (d) => {
+  if (!d) return new Date();
+  if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+    const [y, m, day] = d.split('-').map(Number);
+    return new Date(y, m - 1, day, 0, 0, 0, 0);
+  }
+  const parsed = new Date(d);
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+};
+
+export const dif = (a, b) => {
+  const da = parseLocalDate(a);
+  const db = parseLocalDate(b);
+  return Math.round((da.getTime() - db.getTime()) / 864e5);
+};
 
 export const eff = (x) => (x && x.ext && x.ext.length ? x.ext[x.ext.length - 1].d : x ? x.due : '');
 
 export const fin = (x) => x && (x.s === 'Done' || x.s === 'Completed');
 
-export const late = (x) => !fin(x) && eff(x) < dt(0);
+export const late = (x) => !fin(x) && Boolean(eff(x)) && eff(x) < dt(0);
 
 export const nx = (d, r) => {
   if (!d) return '';
