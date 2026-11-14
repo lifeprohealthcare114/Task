@@ -760,6 +760,15 @@ export function AppProvider({ children, initialState: hydratedState }) {
     if (S.cfg && S.cfg.co) {
       document.title = `${S.cfg.co} - Workspace`;
     }
+    if (S.cfg?.logo) {
+      let icon = document.querySelector("link[rel~='icon']");
+      if (!icon) {
+        icon = document.createElement('link');
+        icon.rel = 'icon';
+        document.head.appendChild(icon);
+      }
+      icon.href = S.cfg.logo;
+    }
     const ac = (me && me.ac) || S.cfg.ac;
     const rootEl = document.documentElement;
     let storedTheme = null;
@@ -774,9 +783,39 @@ export function AppProvider({ children, initialState: hydratedState }) {
     if (ac) {
       rootEl.style.setProperty('--ac', ac);
       rootEl.style.setProperty('--sb', ac);
+
+      // Calculate relative luminance for high-contrast text on bright/gold accents
+      let isLightAccent = false;
+      if (ac.startsWith('#')) {
+        let hex = ac.replace('#', '');
+        if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+        const r = parseInt(hex.substring(0, 2), 16);
+        const g = parseInt(hex.substring(2, 4), 16);
+        const b = parseInt(hex.substring(4, 6), 16);
+        const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+        isLightAccent = yiq >= 155;
+      }
+      if (isLightAccent) {
+        rootEl.style.setProperty('--ac-tx', '#0f1230');
+        rootEl.style.setProperty('--sb-tx', '#0f1230');
+        rootEl.style.setProperty('--sb-active-bg', '#0f1230');
+        rootEl.style.setProperty('--sb-active-tx', '#ffffff');
+        rootEl.style.setProperty('--sb-badge-bg', 'rgba(0, 0, 0, 0.08)');
+      } else {
+        rootEl.style.removeProperty('--ac-tx');
+        rootEl.style.removeProperty('--sb-tx');
+        rootEl.style.removeProperty('--sb-active-bg');
+        rootEl.style.removeProperty('--sb-active-tx');
+        rootEl.style.removeProperty('--sb-badge-bg');
+      }
     } else {
       rootEl.style.removeProperty('--ac');
       rootEl.style.removeProperty('--sb');
+      rootEl.style.removeProperty('--ac-tx');
+      rootEl.style.removeProperty('--sb-tx');
+      rootEl.style.removeProperty('--sb-active-bg');
+      rootEl.style.removeProperty('--sb-active-tx');
+      rootEl.style.removeProperty('--sb-badge-bg');
     }
   }, [S.cfg, me]);
 

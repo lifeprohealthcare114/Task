@@ -11,12 +11,34 @@ export default function Sidebar() {
     <aside className={sidebarCollapsed ? 'sm' : ''}>
       <div className="logo">
         {S.cfg.logo ? (
-          <img
-            id="lgi"
-            alt=""
-            src={S.cfg.logo}
-            style={{ width: '30px', height: '30px', borderRadius: '8px', objectFit: 'cover' }}
-          />
+          <div
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '8px',
+              background: 'var(--sb-badge-bg, rgba(255, 255, 255, 0.16))',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+              flexShrink: 0,
+              padding: '2px',
+            }}
+          >
+            <img
+              id="lgi"
+              alt={S.cfg.co || 'Logo'}
+              src={S.cfg.logo}
+              style={{
+                maxWidth: '100%',
+                maxHeight: '100%',
+                width: 'auto',
+                height: 'auto',
+                objectFit: 'contain',
+                display: 'block',
+              }}
+            />
+          </div>
         ) : (
           <i />
         )}

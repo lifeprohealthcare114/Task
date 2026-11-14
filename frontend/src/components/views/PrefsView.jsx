@@ -310,7 +310,7 @@ export default function PrefsView() {
     { label: 'New password (min 6 characters)', name: 'n', type: 'password', required: true },
   ];
 
-  const colors = ['#4a4cff', '#0f9d8a', '#e0527a', '#f08a24', '#2b2d42'];
+  const colors = ['#4a4cff', '#0f9d8a', '#e0527a', '#f08a24', '#2b2d42', '#FCC232', '#FDCB5C'];
 
   return (
     <div className="g2">
@@ -323,17 +323,25 @@ export default function PrefsView() {
           onSubmit={handleProfileSubmit}
         />
         <label style={{ marginTop: '12px', display: 'block' }}>My accent colour</label>
-        <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-          {colors.map((c) => (
-            <button
-              key={c}
-              type="button"
-              className="sw"
-              aria-label={`Use accent colour ${c}`}
-              style={{ background: c, padding: 0 }}
-              onClick={() => setAc(c)}
-            />
-          ))}
+        <div style={{ display: 'flex', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
+          {colors.map((c) => {
+            const isSelected = (me?.ac || S.cfg.ac) === c;
+            return (
+              <button
+                key={c}
+                type="button"
+                className="sw"
+                aria-label={`Use accent colour ${c}`}
+                style={{
+                  background: c,
+                  padding: 0,
+                  outline: isSelected ? '3px solid var(--tx)' : 'none',
+                  outlineOffset: '2px',
+                }}
+                onClick={() => setAc(c)}
+              />
+            );
+          })}
         </div>
       </div>
 
@@ -465,11 +473,41 @@ export default function PrefsView() {
             <label>Logo (image under 300 KB)</label>
             <input type="file" accept="image/*" onChange={handleLogoUpload} />
             {S.cfg.logo ? (
-              <p>
-                <button className="bt s" onClick={removeLogo}>
-                  Remove logo
-                </button>
-              </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginTop: '10px' }}>
+                <div
+                  style={{
+                    width: '64px',
+                    height: '64px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--ln)',
+                    background: 'var(--bg)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '6px',
+                    overflow: 'hidden',
+                    flexShrink: 0,
+                  }}
+                >
+                  <img
+                    src={S.cfg.logo}
+                    alt="Company logo preview"
+                    style={{
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      width: 'auto',
+                      height: 'auto',
+                      objectFit: 'contain',
+                      display: 'block',
+                    }}
+                  />
+                </div>
+                <div>
+                  <button type="button" className="bt s" onClick={removeLogo}>
+                    Remove logo
+                  </button>
+                </div>
+              </div>
             ) : null}
             <p style={{ marginTop: '12px' }}>
               <button

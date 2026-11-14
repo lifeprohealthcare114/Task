@@ -230,7 +230,7 @@ export default function TaskDetailModal({
               start: eff(completedTask),
               due: nxF(eff(completedTask), completedTask.rec),
               s: 'To do', p: 0, ext: [], c: [], att: [],
-              sub: completedTask.sub.map((item) => ({ t: item.t, d: 0 })),
+              sub: (completedTask.sub || []).map((item) => ({ t: item.t, d: 0 })),
               req: null, rolled: 0, done: '', cb: 0, hs: [], acc: 'accepted',
             },
           ]
@@ -285,8 +285,10 @@ export default function TaskDetailModal({
     mutateS((curr) => {
       const tasks = curr.tasks.map((task) => {
         if (task.id === taskId) {
-          const sub = [...task.sub];
-          sub[idx] = { ...sub[idx], d: checked ? 1 : 0, auto: 0 };
+          const sub = [...(task.sub || [])];
+          if (sub[idx]) {
+            sub[idx] = { ...sub[idx], d: checked ? 1 : 0, auto: 0 };
+          }
           const updated = { ...task, sub };
           rcalc(updated);
           return updated;
@@ -295,7 +297,8 @@ export default function TaskDetailModal({
       });
       return { ...curr, tasks };
     });
-    log(`${t.t}: subtask ${checked ? 'done' : 'reopened'} - ${t.sub[idx].t}`);
+    const subTitle = t?.sub?.[idx]?.t || '';
+    log(`${t.t}: subtask ${checked ? 'done' : 'reopened'}${subTitle ? ` - ${subTitle}` : ''}`);
   };
 
   // Add subtask

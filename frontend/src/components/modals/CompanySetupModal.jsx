@@ -90,6 +90,39 @@ export default function CompanySetupModal({ initialStep = 1, onClose }) {
         <small>Name and look</small>
         <label>Logo (optional)</label>
         <input type="file" accept="image/*" onChange={handleLogoUpload} />
+        {C.logo ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '6px', marginBottom: '8px' }}>
+            <div
+              style={{
+                width: '44px',
+                height: '44px',
+                borderRadius: '8px',
+                border: '1px solid var(--ln)',
+                background: 'var(--bg)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '4px',
+                overflow: 'hidden',
+                flexShrink: 0,
+              }}
+            >
+              <img
+                src={C.logo}
+                alt="Logo preview"
+                style={{
+                  maxWidth: '100%',
+                  maxHeight: '100%',
+                  width: 'auto',
+                  height: 'auto',
+                  objectFit: 'contain',
+                  display: 'block',
+                }}
+              />
+            </div>
+            <small style={{ color: 'var(--mu)' }}>Logo preview</small>
+          </div>
+        ) : null}
         <FormBuilder
           fields={[
             ['Company name', 'co', 'text', C.co],
@@ -103,6 +136,8 @@ export default function CompanySetupModal({ initialStep = 1, onClose }) {
                 ['#e0527a', 'Pink'],
                 ['#f08a24', 'Orange'],
                 ['#2b2d42', 'Dark'],
+                ['#FCC232', 'Gold'],
+                ['#FDCB5C', 'Amber'],
               ],
               C.ac || '#4a4cff',
             ],
