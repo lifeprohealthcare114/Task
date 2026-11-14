@@ -7,10 +7,10 @@ import { decryptSession, encryptSession, readCookie } from '../lib/session-cooki
 
 const credentialsSchema = z.object({
   email: z.string().trim().email().max(254),
-  password: z.string().min(8).max(128),
+  password: z.string().min(6).max(128),
 });
 const registrationSchema = credentialsSchema.extend({
-  password: z.string().min(12).max(128),
+  password: z.string().min(6).max(128),
   fullName: z.string().trim().min(2).max(120),
 });
 
@@ -150,7 +150,7 @@ export function authRouter(config) {
       const token = setSessionCookie(res, config, data.session);
       return res.status(201).json({ ...sessionView(data.user, null, token), message: 'Account created.' });
     } catch (error) {
-      if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Enter a name, valid email, and password of at least 12 characters.', error.flatten().fieldErrors));
+      if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Enter a name, valid email, and password of at least 6 characters.', error.flatten().fieldErrors));
       return next(error);
     }
   });
@@ -161,7 +161,7 @@ export function authRouter(config) {
       const input = z.object({
         accessToken: z.string().min(20).max(8192),
         refreshToken: z.string().min(20).max(8192),
-        password: z.string().min(12).max(128),
+        password: z.string().min(6).max(128),
       }).parse(req.body);
       const client = createAnonymousClient(config);
       const { data: sessionData, error: sessionError } = await client.auth.setSession({
@@ -183,7 +183,7 @@ export function authRouter(config) {
       const workspaceDetails = member?.workspace_id ? await getWorkspaceDetails(adminClient, member.workspace_id) : null;
       return res.json(sessionView(sessionData.user, member, token, workspaceDetails));
     } catch (error) {
-      if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Use a valid invitation link and choose a password with at least 12 characters.'));
+      if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Use a valid invitation link and choose a password with at least 6 characters.'));
       return next(error);
     }
   });
@@ -321,7 +321,7 @@ export function authRouter(config) {
 
   router.put('/password', requireAuth(config), async (req, res, next) => {
     try {
-      const { password } = z.object({ password: z.string().min(12).max(128) }).parse(req.body);
+      const { password } = z.object({ password: z.string().min(6).max(128) }).parse(req.body);
       const { error } = await req.supabase.auth.updateUser({ password });
       if (error) throwSupabaseError(error, 'Could not update the password.');
       const { error: auditError } = await createAdminClient(config).from('audit_events').insert({
@@ -332,7 +332,7 @@ export function authRouter(config) {
       if (auditError) req.log?.warn({ err: auditError }, 'Failed to write password audit event');
       return res.status(204).end();
     } catch (error) {
-      if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Use a password between 12 and 128 characters.'));
+      if (error instanceof z.ZodError) return next(new ApiError(422, 'VALIDATION_FAILED', 'Use a password between 6 and 128 characters.'));
       return next(error);
     }
   });

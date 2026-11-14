@@ -85,8 +85,8 @@ export default function LoginView() {
             window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
             return;
           }
-          if (password.length < 12) {
-            setErrorMsg('Use at least 12 characters for your password.');
+          if (password.length < 6) {
+            setErrorMsg('Use at least 6 characters for your password.');
             return;
           }
           if (password !== confirmPassword) {
@@ -231,15 +231,15 @@ export default function LoginView() {
             </div>
           )}
 
-          <label htmlFor="accept_password">New password (min 12 characters)</label>
+          <label htmlFor="accept_password">New password (min 6 characters)</label>
           <input
             id="accept_password"
             type="password"
             required
-            minLength={12}
+            minLength={6}
             maxLength={128}
             autoComplete="new-password"
-            placeholder="At least 12 characters"
+            placeholder="At least 6 characters"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
@@ -248,7 +248,7 @@ export default function LoginView() {
             id="confirm_password"
             type="password"
             required
-            minLength={12}
+            minLength={6}
             maxLength={128}
             autoComplete="new-password"
             placeholder="Repeat your password"
@@ -285,8 +285,8 @@ export default function LoginView() {
         )}
         <label htmlFor="login_email">Work email</label>
         <input id="login_email" type="email" required disabled={!remoteMode && !demoAuthEnabled} autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} />
-        <label htmlFor="login_password">Password {remoteMode && registering ? '(min 12 characters)' : ''}</label>
-        <input id="login_password" type="password" required minLength={remoteMode ? (registering ? 12 : undefined) : undefined} disabled={!remoteMode && !demoAuthEnabled} autoComplete={registering ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} />
+        <label htmlFor="login_password">Password {remoteMode && registering ? '(min 6 characters)' : ''}</label>
+        <input id="login_password" type="password" required minLength={remoteMode ? (registering ? 6 : undefined) : undefined} disabled={!remoteMode && !demoAuthEnabled} autoComplete={registering ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} />
         {errorMsg && <p id="lerr" role="alert" style={{ color: 'var(--er)', margin: '8px 0 0' }}>{errorMsg}</p>}
         {infoMsg && <p role="status" style={{ color: 'var(--ac)', margin: '8px 0 0' }}>{infoMsg}</p>}
         <p><button type="submit" className="bt" disabled={busy || (!remoteMode && !demoAuthEnabled)}>{busy ? 'Please wait…' : registering ? 'Create account' : 'Sign in'}</button></p>

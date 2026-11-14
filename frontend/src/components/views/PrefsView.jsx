@@ -111,8 +111,8 @@ export default function PrefsView() {
 
   const handlePasswordSubmit = async (vals) => {
     if (remoteMode) {
-      if ((vals.n || '').length < 12) {
-        toast('Use at least 12 characters for your password');
+      if ((vals.n || '').length < 6) {
+        toast('Use at least 6 characters for your password');
         return false;
       }
       if (vals.n !== vals.b) {
@@ -302,7 +302,7 @@ export default function PrefsView() {
   ];
 
   const passwordFields = remoteMode ? [
-    { label: 'New password (min 12 characters)', name: 'n', type: 'password', required: true },
+    { label: 'New password (min 6 characters)', name: 'n', type: 'password', required: true },
     { label: 'Confirm new password', name: 'b', type: 'password', required: true },
   ] : [
     { label: 'Current password', name: 'o', type: 'password', required: true },
