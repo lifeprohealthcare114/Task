@@ -422,10 +422,10 @@ export default function ProjectDetailModal({
       {isEditable ? (
         <>
           <h4>
-            Team · {p.team.length} {p.team.length === 1 ? 'person' : 'people'}
+            Team · {(p.team || []).length} {(p.team || []).length === 1 ? 'person' : 'people'}
           </h4>
-          {p.team.length ? (
-            p.team.map((uid) => {
+          {(p.team || []).length ? (
+            (p.team || []).map((uid) => {
               const u = S.users.find((user) => user.id === uid) || {};
               const userTaskCount = S.tasks.filter((t) => t.pr === projectId && t.a === uid).length;
               return (
@@ -460,7 +460,7 @@ export default function ProjectDetailModal({
             >
               <option value="">Add person to project</option>
               {S.users
-                .filter((u) => u.on && u.r !== 'CEO' && !p.team.includes(u.id))
+                .filter((u) => u.on && u.r !== 'CEO' && !(p.team || []).includes(u.id))
                 .map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.n}
@@ -472,10 +472,10 @@ export default function ProjectDetailModal({
       ) : role === 'CEO' || role === 'Manager' ? (
         <>
           <h4>
-            Team · {p.team.length} {p.team.length === 1 ? 'person' : 'people'}
+            Team · {(p.team || []).length} {(p.team || []).length === 1 ? 'person' : 'people'}
           </h4>
-          {p.team.length ? (
-            p.team.map((uid) => {
+          {(p.team || []).length ? (
+            (p.team || []).map((uid) => {
               const u = S.users.find((user) => user.id === uid) || {};
               const userTaskCount = S.tasks.filter((t) => t.pr === projectId && t.a === uid).length;
               return (

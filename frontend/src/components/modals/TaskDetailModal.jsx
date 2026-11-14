@@ -242,9 +242,9 @@ export default function TaskDetailModal({
 
       if (k === 'a') {
         const q = curr.projects.find((p) => p.id === t.pr);
-        if (q && !q.team.includes(+v)) {
+        if (q && !(q.team || []).includes(+v)) {
           projects = curr.projects.map((p) =>
-            p.id === t.pr ? { ...p, team: [...p.team, +v] } : p
+            p.id === t.pr ? { ...p, team: [...(p.team || []), +v] } : p
           );
         }
       }
@@ -326,9 +326,10 @@ export default function TaskDetailModal({
     mutateS((curr) => {
       const tasks = curr.tasks.map((task) => {
         if (task.id === taskId) {
-          const fo = task.fo.includes(me.id)
-            ? task.fo.filter((x) => x !== me.id)
-            : [...task.fo, me.id];
+          const currentFo = Array.isArray(task.fo) ? task.fo : [];
+          const fo = currentFo.includes(me.id)
+            ? currentFo.filter((x) => x !== me.id)
+            : [...currentFo, me.id];
           return { ...task, fo };
         }
         return task;
@@ -425,7 +426,7 @@ export default function TaskDetailModal({
       mutateS((curr) => {
         const tasks = curr.tasks.map((task) => {
           if (task.id === taskId) {
-            const updatedComments = task.c.filter((_, i) => i !== idx);
+            const updatedComments = (task.c || []).filter((_, i) => i !== idx);
             return { ...task, c: updatedComments };
           }
           return task;
@@ -890,16 +891,16 @@ export default function TaskDetailModal({
       )}
 
       {/* Followers */}
-      <h4>Followers ({t.fo.length})</h4>
+      <h4>Followers ({(t.fo || []).length})</h4>
       <p>
-        <small>{t.fo.map(un).join(', ') || 'No followers yet'}</small>{' '}
+        <small>{(t.fo || []).map(un).join(', ') || 'No followers yet'}</small>{' '}
         <button
           type="button"
           className="bt s"
           style={{ padding: '3px 10px' }}
           onClick={handleToggleFollow}
         >
-          {t.fo.includes(me.id) ? 'Unfollow' : 'Follow'}
+          {(t.fo || []).includes(me.id) ? 'Unfollow' : 'Follow'}
         </button>
       </p>
 

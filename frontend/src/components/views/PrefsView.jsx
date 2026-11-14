@@ -37,10 +37,9 @@ export default function PrefsView() {
     return me.th ? me.th === 'dark' : isDark();
   });
 
-  const handleDarkModeChange = (e) => {
-    const isChecked = e.target.checked;
-    setDarkMode(isChecked);
-    const theme = isChecked ? 'dark' : 'light';
+  const handleThemeToggle = (enableDark) => {
+    setDarkMode(enableDark);
+    const theme = enableDark ? 'dark' : 'light';
     document.documentElement.dataset.theme = theme;
     try {
       window.localStorage.setItem(`orvexa.theme.${me.id}`, theme);
@@ -348,15 +347,68 @@ export default function PrefsView() {
       {/* Preferences & Notifications */}
       <div className="cd">
         <b>Preferences</b>
-        <p>
-          <label className="rl">
-            <input
-              type="checkbox"
-              checked={darkMode}
-              onChange={handleDarkModeChange}
-            />
-            Dark mode
+
+        {/* Theme Mode Toggle */}
+        <div style={{ marginTop: '12px', marginBottom: '14px' }}>
+          <label style={{ display: 'block', marginBottom: '6px', fontSize: '12px', color: 'var(--mu)' }}>
+            Appearance / Theme mode
           </label>
+          <div
+            style={{
+              display: 'inline-flex',
+              background: 'var(--bg)',
+              borderRadius: '24px',
+              padding: '3px',
+              border: '1px solid var(--ln)',
+              gap: '4px',
+            }}
+          >
+            <button
+              type="button"
+              className="bt"
+              style={{
+                background: !darkMode ? 'var(--ac)' : 'transparent',
+                color: !darkMode ? 'var(--ac-tx, #fff)' : 'var(--mu)',
+                border: 0,
+                borderRadius: '20px',
+                padding: '6px 16px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.15s ease',
+              }}
+              onClick={() => handleThemeToggle(false)}
+            >
+              <span>☀️</span> Light
+            </button>
+            <button
+              type="button"
+              className="bt"
+              style={{
+                background: darkMode ? 'var(--ac)' : 'transparent',
+                color: darkMode ? 'var(--ac-tx, #fff)' : 'var(--mu)',
+                border: 0,
+                borderRadius: '20px',
+                padding: '6px 16px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.15s ease',
+              }}
+              onClick={() => handleThemeToggle(true)}
+            >
+              <span>🌙</span> Dark
+            </button>
+          </div>
+        </div>
+
+        <p>
           <label className="rl">
             <input
               type="checkbox"
