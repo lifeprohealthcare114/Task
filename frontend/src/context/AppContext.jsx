@@ -801,12 +801,20 @@ export function AppProvider({ children, initialState: hydratedState }) {
         rootEl.style.setProperty('--sb-active-bg', '#0f1230');
         rootEl.style.setProperty('--sb-active-tx', '#ffffff');
         rootEl.style.setProperty('--sb-badge-bg', 'rgba(0, 0, 0, 0.08)');
+        rootEl.style.setProperty('--sb-card-bg', 'rgba(0, 0, 0, 0.06)');
+        rootEl.style.setProperty('--sb-card-border', 'rgba(0, 0, 0, 0.1)');
+        rootEl.style.setProperty('--sb-btn-bg', '#0f1230');
+        rootEl.style.setProperty('--sb-btn-tx', '#ffffff');
       } else {
         rootEl.style.removeProperty('--ac-tx');
         rootEl.style.removeProperty('--sb-tx');
         rootEl.style.removeProperty('--sb-active-bg');
         rootEl.style.removeProperty('--sb-active-tx');
         rootEl.style.removeProperty('--sb-badge-bg');
+        rootEl.style.removeProperty('--sb-card-bg');
+        rootEl.style.removeProperty('--sb-card-border');
+        rootEl.style.removeProperty('--sb-btn-bg');
+        rootEl.style.removeProperty('--sb-btn-tx');
       }
     } else {
       rootEl.style.removeProperty('--ac');
@@ -816,6 +824,10 @@ export function AppProvider({ children, initialState: hydratedState }) {
       rootEl.style.removeProperty('--sb-active-bg');
       rootEl.style.removeProperty('--sb-active-tx');
       rootEl.style.removeProperty('--sb-badge-bg');
+      rootEl.style.removeProperty('--sb-card-bg');
+      rootEl.style.removeProperty('--sb-card-border');
+      rootEl.style.removeProperty('--sb-btn-bg');
+      rootEl.style.removeProperty('--sb-btn-tx');
     }
   }, [S.cfg, me]);
 
