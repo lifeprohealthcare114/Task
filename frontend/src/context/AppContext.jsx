@@ -835,12 +835,12 @@ export function AppProvider({ children, initialState: hydratedState }) {
     (k) => {
       if (role === 'Admin') return true;
       const targetKey = k === 'people' ? 'users' : k;
-      if (targetKey === 'users') {
-        return ['Admin', 'Manager', 'CEO'].includes(role);
-      }
       const rolePerm = S.perm?.[role] || DEFAULT_ROLE_PERMISSIONS[role] || { pg: [] };
       const permPgs = rolePerm.pg || [];
       const userEx = (me && me.ex) || [];
+      if (targetKey === 'users') {
+        return ['Manager', 'CEO'].includes(role) || permPgs.includes('users') || userEx.includes('users');
+      }
       return permPgs.includes(targetKey) || userEx.includes(targetKey);
     },
     [role, S.perm, me]

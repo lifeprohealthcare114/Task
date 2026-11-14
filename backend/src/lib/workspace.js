@@ -5,11 +5,11 @@ const record = z.record(z.string(), z.unknown());
 
 export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
   CEO: {
-    pg: ['exec', 'projects', 'tasks', 'calendar', 'analytics', 'resources', 'dept', 'reports', 'users'],
+    pg: ['exec', 'projects', 'tasks', 'calendar', 'analytics', 'dept', 'reports', 'users'],
     cp: ['export', 'approve'],
   },
   Manager: {
-    pg: ['projects', 'tasks', 'calendar', 'analytics', 'resources', 'dept', 'reports', 'users'],
+    pg: ['projects', 'tasks', 'calendar', 'analytics', 'dept', 'reports', 'users'],
     cp: ['newproj', 'assign', 'export', 'approve'],
   },
   Employee: {

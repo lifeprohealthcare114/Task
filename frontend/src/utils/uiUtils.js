@@ -24,7 +24,6 @@ export const NAV = [
   ['tasks', 'Tasks', 'M9 6h12M9 12h12M9 18h12M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17', 'AMEC'],
   ['calendar', 'Calendar', 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', 'AMEC'],
   ['analytics', 'Analytics', 'M4 20V10M10 20V4M16 20v-8M22 20H2', 'AMC'],
-  ['resources', 'Resources', 'M12 4a2 2 0 100 4 2 2 0 000-4zM5 16a2 2 0 100 4 2 2 0 000-4zM19 16a2 2 0 100 4 2 2 0 000-4zM12 8v4M12 12H5v4M12 12h7v4', 'AMC'],
   ['dept', 'Department', 'M3 21V8l9-5 9 5v13zM9 21v-6h6v6', 'AMC'],
   ['reports', 'Reports', 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6', 'AMC'],
   ['users', 'Users', 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-1a6 6 0 0112 0v1M17 4a4 4 0 010 7M22 21v-1a5 5 0 00-4-5', 'AMEC'],
@@ -38,11 +37,11 @@ export const ops = (a) => a.map((x) => [x, x]);
 
 export const DEFAULT_ROLE_PERMISSIONS = {
   CEO: {
-    pg: ['exec', 'projects', 'tasks', 'calendar', 'analytics', 'resources', 'dept', 'reports', 'users'],
+    pg: ['exec', 'projects', 'tasks', 'calendar', 'analytics', 'dept', 'reports', 'users'],
     cp: ['export', 'approve'],
   },
   Manager: {
-    pg: ['projects', 'tasks', 'calendar', 'analytics', 'resources', 'dept', 'reports', 'users'],
+    pg: ['projects', 'tasks', 'calendar', 'analytics', 'dept', 'reports', 'users'],
     cp: ['newproj', 'assign', 'export', 'approve'],
   },
   Employee: {
